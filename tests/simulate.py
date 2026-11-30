@@ -1,9 +1,9 @@
-"""Run ForeverRunLog.lua against the fake WoW API for a few play sessions.
+"""Run the addon against a fake WoW API for a few play sessions.
 
 Each login gets a fresh Lua state (like the real game), and the
 SavedVariables text is carried between them, so the save/load round trip is
-tested too. Writes tests/out/ForeverRunLog.lua (sample data for the report)
-and checks the recorded numbers.
+tested too. Checks the recorded numbers, then opens the in-game window on
+the last (live) session and prints what each tab shows.
 
     pip install lupa
     python tests/simulate.py
@@ -17,7 +17,9 @@ from lupa import luajit21 as lupa
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-ADDON = open(os.path.join(ROOT, "ForeverRunLog", "ForeverRunLog.lua"), encoding="utf-8").read()
+TOC = os.path.join(ROOT, "ForeverRunLog", "ForeverRunLog.toc")
+ADDON_FILES = [l.strip() for l in open(TOC, encoding="utf-8") if l.strip().endswith(".lua")]
+ADDON = [(f, open(os.path.join(ROOT, "ForeverRunLog", f), encoding="utf-8").read()) for f in ADDON_FILES]
 MOCK = open(os.path.join(HERE, "mock_wow.lua"), encoding="utf-8").read()
 HELPERS = open(os.path.join(HERE, "sim_helpers.lua"), encoding="utf-8").read()
 
@@ -33,7 +35,10 @@ def run(script):
         lua.execute(saved["state"])
     if saved["db"]:
         lua.execute(saved["db"])
-    lua.eval('function(src) assert(loadstring(src, "ForeverRunLog.lua"))("ForeverRunLog") end')(ADDON)
+    load = lua.eval('function(src, name, ns) assert(loadstring(src, name))("ForeverRunLog", ns) end')
+    ns = lua.table()
+    for name, src in ADDON:
+        load(src, name, ns)
     lua.execute(script)
     saved["db"] = lua.eval('SerializeSV("ForeverRunLogDB", ForeverRunLogDB)')
     saved["state"] = lua.eval('SerializeSV("STATE", STATE)')
@@ -67,12 +72,6 @@ ZONES = {
     },
 }
 
-GRAYS = [(4582, "Soft Bushy Tail"), (5115, "Broken Wishbone"), (4889, "Torn Scroll Fragment")]
-WHITES = [(4234, "Heavy Leather"), (4304, "Thick Leather"), (8150, "Deeprock Salt"), (3404, "Buzzard Wing")]
-GREENS = [(9842, "Glimmering Mail Gauntlets of the Monkey"), (9872, "Tracker's Belt of the Tiger"),
-          (15371, "Gothic Shield of the Bear"), (15226, "Embossed Leather Boots of Agility"),
-          (9851, "Banded Bracers of Strength"), (7472, "Brutal War Axe of the Wolf")]
-BLUES = [(9469, "Gahz'rilla Scale Armor"), (9465, "Digmaster 5000"), (11086, "Jang'thraze the Protector")]
 
 
 def session_script(rng, zones, hours, quests_n, extra=""):
@@ -94,13 +93,6 @@ def session_script(rng, zones, hours, quests_n, extra=""):
             lines.append(f'Kill("{mob}", {xp + rng.randint(-20, 20)})')
             if rng.random() < 0.55:
                 lines.append(f"LootMoney({rng.randint(30, 900)})")
-            r = rng.random()
-            if r < 0.30:
-                i = rng.choice(GRAYS); lines.append(f'Loot(Item({i[0]}, 0, "{i[1]}"))')
-            elif r < 0.55:
-                i = rng.choice(WHITES); lines.append(f'Loot(Item({i[0]}, 1, "{i[1]}"), {rng.randint(1, 3)})')
-            elif r < 0.60:
-                i = rng.choice(GREENS); lines.append(f'Loot(Item({i[0]}, 2, "{i[1]}", {str(rng.random() < 0.5).lower()}))')
             if rng.random() < 0.08:
                 lines.append("SkillUp(1)")
             if rng.random() < 0.06:
@@ -108,7 +100,6 @@ def session_script(rng, zones, hours, quests_n, extra=""):
             lines.append("Wait(180)")
         for q in zone["quests"][: max(1, quests_n // len(zones))]:
             lines.append(f"TurnIn({q[0]}, {q[2]}, {q[3]})")
-            lines.append('Rep("Orgrimmar", 75)')
             lines.append("Wait(60)")
     lines.append(extra)
     return "\n".join(lines)
@@ -133,7 +124,7 @@ STATE.gear = {{
 
     # Mon 23 Nov: STV
     run("Login()\n" + session_script(rng, ["Stranglethorn Vale"], 2.2, 4,
-        'Die()\nSpend(28000)\nEquip(10, Item(9842, 2, "Glimmering Mail Gauntlets of the Monkey"))') + "\nLogout()")
+        'Die()\nSpend(28000)\nEquip(10, Item(9842, 2, "Glimmering Mail Gauntlets of the Monkey"))\nDuel("Vadzis", true)\nDuel("Vadzis", false)\nOtherDuel("Justas", "Robis")') + "\nLogout()")
 
     # Wed 25 Nov: STV -> Desolace
     run(f"STATE.now = {epoch(2026, 11, 25, 19, 5)}\nSTATE.rested = 24000\nLogin()\n" + session_script(rng, ["Stranglethorn Vale", "Desolace"], 3.0, 5,
@@ -149,11 +140,17 @@ STATE.gear = {{
 Zone("Zul'Farrak")
 for i = 1, 25 do Kill("Sandfury Shadowcaster", 610, true); Wait(60) end
 Kill("Gahz'rilla", 1900, true)
-Loot(Item(9469, 3, "Gahz'rilla Scale Armor", true))
+Equip(5, Item(9469, 3, "Gahz'rilla Scale Armor", true))
 Equip(5, Item(9469, 3, "Gahz'rilla Scale Armor", true))
 LootMoney(45210)
 Wait(300)
-""" + session_script(rng, ["Tanaris"], 1.2, 3, 'Spend(19000)') + "\nLogout()")
+""" + session_script(rng, ["Tanaris"], 1.2, 3, 'Spend(19000)\nDuel("Justas", true, true)\nDuel("Justas", true)\nDuel("Robis", false, true)') + "\nLogout()")
+
+    # Mon 30 Nov: live session, window open
+    live = run(f"STATE.now = {epoch(2026, 11, 30, 19, 0)}\nLogin()\n" + session_script(rng, ["Tanaris"], 0.8, 2,
+        'SkillUp(1, 3)\nEquip(1, Item(10504, 3, "Green Lens of Nature\'s Wrath", true))\nDuel("Vadzis", true)') + """
+SlashCmdList.FOREVERRUNLOG("")
+""")
 
     out_dir = os.path.join(HERE, "out")
     os.makedirs(out_dir, exist_ok=True)
@@ -168,29 +165,47 @@ Wait(300)
     c = db.characters["Balys Sruoga-Forever-EU"]
     s = c.sessions
     n = len(list(s.keys()))
-    assert n == 4, f"expected 4 sessions, got {n}"
+    assert n == 5, f"expected 5 sessions (reload continues one), got {n}"
     assert s[3].crashed, "crashed session should be closed from lastSeen"
     assert s[3]["finish"] == s[3].lastSeen
-    last = s[4]
-    assert last.reloads == 1, "reload should continue the same run"
-    assert last.startLevel < last.endLevel, "should have levelled"
-    # XP accounting: sum of kill + quest xp equals gained xp, minus kills hidden in the instance
+    zf = s[4]
+    assert zf.reloads == 1, "reload should continue the same session"
+    assert zf.startLevel < zf.endLevel, "should have levelled"
     for i in range(1, 5):
         x = s[i]
-        assert x.xpGained > 0 and x["finish"] > x.start
-        assert len(list(x.quests.keys())) > 0
-        first = x.quests[1]
-        assert first.title, "quest title should be cached at accept time"
-    zf_hidden = 25 * 610 + 1900
-    assert last.xpGained == last.xpFromKills + last.xpFromQuests + zf_hidden, (
-        last.xpGained, last.xpFromKills, last.xpFromQuests)
-    assert "Sandfury Shadowcaster" not in list(last.mobs.keys()), "secret chat must be skipped"
-    q = [l.q for l in last.loot.values()]
-    assert 3 in q, "modern |cnIQ3: link quality should parse"
-    assert last.moneyLooted >= 45210
-    assert last.rep["Orgrimmar"] > 0
-    assert len(list(last.gearChanges.keys())) == 1
-    print(f"ok - {n} sessions, wrote {os.path.relpath(path, ROOT)}")
+        assert x.xpGained > 0 and x["finish"] > x.start and x.quests > 0
+    hidden = 25 * 610 + 1900  # kills inside Zul'Farrak arrive as secret chat
+    assert zf.xpGained == zf.xpFromKills + zf.xpFromQuests + hidden, (zf.xpGained, zf.xpFromKills, zf.xpFromQuests)
+    assert "Sandfury Shadowcaster" not in list(zf.mobs.keys()), "secret chat must be skipped"
+    assert zf.moneyLooted >= 45210
+    assert len(list(zf.gearChanges.keys())) == 1, "equipping the same item twice is one change"
+    assert (s[1].duelsWon, s[1].duelsLost) == (1, 1), "duels in session 1"
+    assert (zf.duelsWon, zf.duelsLost) == (2, 1), ("fled duels", zf.duelsWon, zf.duelsLost)
+    assert s[1].profEnd["Leatherworking"][1] >= s[1].profStart["Leatherworking"][1]
+    print(f"ok - {n} sessions recorded, numbers check out")
+
+    # ---- what the window shows ----------------------------------------
+    g = live.globals()
+    frame = g.ForeverRunLogFrame
+    assert frame.shown, "window should open"
+    print("\n[This run]\n" + g.Dump(frame))
+    g.Click("History")
+    print("\n[History]\n" + g.Dump(frame))
+    g.Click("Progress")
+    print("\n[Progress]\n" + g.Dump(frame))
+    g.Click("History")
+    # open the oldest run from the history list
+    live.execute("""
+      local function find(o)
+        if o.kind == "Button" and o.index == 1 and o:IsVisible() then return o end
+        for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
+      end
+      local row = find(ForeverRunLogFrame)
+      row.scripts.OnClick(row)
+    """)
+    print("\n[Oldest run from History]\n" + g.Dump(frame))
+    err = g.ForeverRunLogDB.lastError
+    assert not err, err
 
 
 if __name__ == "__main__":
