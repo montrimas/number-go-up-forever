@@ -1,11 +1,13 @@
 ## Interface: 16001
 ## Title: Forever Run Log
-## Notes: Tracks what you get done each play session (XP, levels, gold, gear, kills, professions, duels) and shows it in game. /runlog
+## Notes: Tracks what you get done each play session (XP, levels, gold, gear, kills, professions, PvP, economy), shows it in game and shares progress with friends. /runlog
 ## Author: Gedas
-## Version: 0.2.0
+## Version: 0.10.0
 ## SavedVariables: ForeverRunLogDB
-## IconTexture: Interface\Icons\INV_Misc_Book_09
+## IconTexture: Interface\Icons\INV_Scroll_03
 ## AddonCompartmentFunc: ForeverRunLog_OnAddonCompartmentClick
 
 Core.lua
+Economy.lua
+Sync.lua
 UI.lua

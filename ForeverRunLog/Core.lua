@@ -14,7 +14,24 @@ local ADDON_NAME, ns = ...
 local DB_VERSION = 2
 local MAX_SESSIONS_PER_CHAR = 2000
 local TICK_SECONDS = 30
-ns.RUN_GAP_SECONDS = 20 * 60 -- logins closer together than this are one run
+-- version from the .toc, e.g. "0.5.0"
+do
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local ok, v = pcall(get, "ForeverRunLog", "Version")
+  ns.VERSION = ok and type(v) == "string" and v or "?"
+end
+
+-- settings with defaults (changed on the Settings page)
+local function setting(key, default)
+  local st = ForeverRunLogDB and ForeverRunLogDB.settings
+  local v = st and st[key]
+  if v == nil then return default end
+  return v
+end
+-- logins closer together than this are one run
+function ns.RunGap() return setting("runGapMinutes", 20) * 60 end
+-- grouped at least this long counts as playing together
+function ns.TogetherSeconds() return setting("togetherMinutes", 60) * 60 end
 
 local char, session
 local xpState -- { level, xp, max } last seen, for XP deltas
@@ -38,6 +55,84 @@ ns.safe = safe
 
 local function now() return time() end
 
+---------------------------------------------------------------------------
+-- full names
+-- Forever characters have a surname ("Balys Sruoga"). UnitName() gives only
+-- the first name, but chat senders, whispers and addon messages use the full
+-- one. Collect full names wherever they show up and use them everywhere.
+---------------------------------------------------------------------------
+
+local fullByGuid, fullByFirst = {}, {} -- fullByFirst[first] = full, or false if two people share it
+
+local function hasSurname(n) return type(n) == "string" and n:find(" ", 1, true) ~= nil end
+local function firstOf(n) return type(n) == "string" and n:match("^(%S+)") or n end
+
+local function noRealm(n)
+  if Ambiguate then
+    local ok, r = pcall(Ambiguate, n, "none")
+    if ok and type(r) == "string" then return r end
+  end
+  return n
+end
+
+function ns.LearnName(full, guid)
+  if type(full) ~= "string" or isSecret(full) or (guid ~= nil and isSecret(guid)) then return end
+  full = noRealm(full)
+  if not hasSurname(full) then return end
+  if type(guid) == "string" and guid ~= "" then fullByGuid[guid] = full end
+  local first = firstOf(full)
+  if fullByFirst[first] == nil then fullByFirst[first] = full
+  elseif fullByFirst[first] and fullByFirst[first] ~= full then fullByFirst[first] = false end
+end
+
+-- "Vincas" -> "Vincas Kudirka" when we've seen exactly one Vincas with a surname
+function ns.NormalizeName(name)
+  if type(name) ~= "string" or hasSurname(name) then return name end
+  return fullByFirst[name] or name
+end
+
+local function fromLists(guid)
+  if not guid then return nil end
+  if GetNumGuildMembers then
+    for i = 1, safe(GetNumGuildMembers) or 0 do
+      local r = { pcall(GetGuildRosterInfo, i) }
+      if r[1] and r[18] == guid and not isSecret(r[2]) then return r[2] end
+    end
+  end
+  if C_FriendList and C_FriendList.GetNumFriends then
+    for i = 1, safe(C_FriendList.GetNumFriends) or 0 do
+      local info = safe(C_FriendList.GetFriendInfoByIndex, i)
+      if type(info) == "table" and info.guid == guid then return info.name end
+    end
+  end
+end
+
+-- full name of a unit ("player", "party1", "target"), or its first name if
+-- the surname can't be found
+function ns.FullName(unit)
+  local short = safe(UnitName, unit)
+  if not short or short == UNKNOWNOBJECT then return nil end
+  if hasSurname(short) then return short end
+  local guid = safe(UnitGUID, unit)
+  if guid and fullByGuid[guid] then return fullByGuid[guid] end
+  local tries = {
+    function() return GetUnitName and GetUnitName(unit, true) end,
+    function() return guid and GetPlayerInfoByGUID and select(6, GetPlayerInfoByGUID(guid)) end,
+    function() return fromLists(guid) end,
+  }
+  for _, try in ipairs(tries) do
+    local ok, n = pcall(try)
+    if ok and type(n) == "string" and not isSecret(n) then
+      n = noRealm(n)
+      if hasSurname(n) and firstOf(n) == short then
+        ns.LearnName(n, guid)
+        return n
+      end
+    end
+  end
+  return fullByFirst[short] or short
+end
+
 local function inc(tbl, key, by) tbl[key] = (tbl[key] or 0) + (by or 1) end
 
 local function changed()
@@ -45,6 +140,7 @@ local function changed()
 end
 
 function ns.OnChange(fn) listeners[#listeners + 1] = fn end
+ns.Changed = changed
 
 -- Turn a Blizzard format string into a Lua pattern. Returns the pattern and,
 -- for positional strings like "%2$s has fled from %1$s", which argument each
@@ -103,6 +199,16 @@ for _, fmt in ipairs({
 }) do
   local p, order = compile(fmt, false)
   DUEL[#DUEL + 1] = { p = p, order = order }
+end
+
+-- "Vincas dies, honorable kill Rank: Scout (Estimated Honor Points: 12)"; arg 1 is the victim
+local HONOR = {}
+for _, fmt in ipairs({
+  _G.COMBATLOG_HONORGAIN or "%s dies, honorable kill Rank: %s (Estimated Honor Points: %d)",
+  _G.COMBATLOG_HONORGAIN_NO_RANK or "%s dies, honorable kill (%d Honor Points)",
+}) do
+  local p, order = compile(fmt, true)
+  if p then HONOR[#HONOR + 1] = { p = p, order = order } end
 end
 
 local function coinPattern(fmt)
@@ -169,6 +275,42 @@ local function readGear()
   return out
 end
 
+local function readZone()
+  local z = safe(GetRealZoneText)
+  if type(z) == "string" and z ~= "" then return z end
+end
+
+-- names of the other players in your party/raid
+local function readGroup()
+  local out = {}
+  local raid = safe(IsInRaid)
+  local n = safe(GetNumGroupMembers) or 0
+  if n == 0 then return out end
+  local prefix, count = raid and "raid" or "party", raid and n or math.min(4, n)
+  for i = 1, count do
+    local unit = prefix .. i
+    local name = ns.FullName(unit)
+    if name and not safe(UnitIsUnit, unit, "player") then out[#out + 1] = name end
+  end
+  return out
+end
+
+-- "party" or "raid" when inside a dungeon/raid instance
+local function readInstance()
+  local inInstance, kind = safe(IsInInstance)
+  if inInstance and (kind == "party" or kind == "raid") then return kind end
+end
+
+-- lifetime honorable kills; a backup count when chat is hidden (battlegrounds)
+local function readHK()
+  local hk = safe(GetPVPLifetimeStats)
+  return type(hk) == "number" and hk or nil
+end
+
+local function isEnemyPlayer(unit)
+  return safe(UnitExists, unit) and safe(UnitIsPlayer, unit) and safe(UnitCanAttack, "player", unit) and true or false
+end
+
 local function readItemLevel()
   if not GetAverageItemLevel then return nil end
   local overall, equipped = safe(GetAverageItemLevel)
@@ -180,14 +322,142 @@ end
 -- session lifecycle
 ---------------------------------------------------------------------------
 
-local function updateEnd()
+local function sessionEnd(s) return s.finish or s.lastSeen or s.start end
+
+-- add the time since the last check to the zone you're in
+-- also keeps time played per level, and per zone at each level
+local function accrueZone(s)
+  local t = now()
+  if s.zoneSince and t > s.zoneSince then
+    local d = t - s.zoneSince
+    local lvl = s.levelNow or s.endLevel or s.startLevel
+    if s.zoneNow then
+      s.zones = s.zones or {}
+      inc(s.zones, s.zoneNow, d)
+    end
+    if lvl then
+      if not s.levelPlay or not s.levelTrackFrom then
+        s.levelPlay, s.levelTrackFrom = s.levelPlay or {}, s.levelTrackFrom or s.zoneSince
+      end
+      inc(s.levelPlay, lvl, d)
+      if s.zoneNow then
+        s.levelZones = s.levelZones or {}
+        s.levelZones[lvl] = s.levelZones[lvl] or {}
+        inc(s.levelZones[lvl], s.zoneNow, d)
+      end
+    end
+  end
+  s.zoneSince = t
+end
+
+-- add the time since the last check to everyone you were grouped with,
+-- and keep the current dungeon visit up to date
+local function accrueGroup(s)
+  local t = now()
+  if s.groupNow and s.groupSince and t > s.groupSince then
+    s.group = s.group or {}
+    for _, name in ipairs(s.groupNow) do inc(s.group, name, t - s.groupSince) end
+  end
+  s.groupSince = t
+  s.groupNow = readGroup()
+  local d = s.dungeonNow and s.dungeons and s.dungeons[s.dungeonNow]
+  if d then
+    d.finish = t
+    for _, name in ipairs(s.groupNow) do d.with[name] = true end
+  end
+end
+
+-- entering or leaving a dungeon
+-- bag contents: itemID -> { n, link, quality }
+local function readBags()
+  local out = {}
+  local C = C_Container
+  for bag = 0, 4 do
+    local slots = (C and C.GetContainerNumSlots and safe(C.GetContainerNumSlots, bag))
+      or (GetContainerNumSlots and safe(GetContainerNumSlots, bag)) or 0
+    for slot = 1, slots do
+      local id, n, q, link
+      if C and C.GetContainerItemInfo then
+        local info = safe(C.GetContainerItemInfo, bag, slot)
+        if type(info) == "table" then id, n, q, link = info.itemID, info.stackCount, info.quality, info.hyperlink end
+      elseif GetContainerItemInfo then
+        local _, count, _, quality, _, _, l, _, _, itemID = GetContainerItemInfo(bag, slot)
+        id, n, q, link = itemID, count, quality, l
+      end
+      if id then
+        local e = out[id] or { n = 0, link = link, quality = q }
+        e.n = e.n + (n or 1)
+        out[id] = e
+      end
+    end
+  end
+  return out
+end
+
+local function bagCounts()
+  local c = {}
+  for id, e in pairs(readBags()) do c[id] = e.n end
+  return c
+end
+
+-- green or better items that are new in your bags since you entered, plus gear you put on
+local function dungeonLoot(s, d)
+  if not d.bagStart then return end
+  local loot = {}
+  for id, e in pairs(readBags()) do
+    local gained = e.n - (d.bagStart[id] or 0)
+    if gained > 0 and (e.quality or 0) >= 2 and e.link then loot[#loot + 1] = { link = e.link, n = gained } end
+  end
+  for _, g in ipairs(s.gearChanges or {}) do
+    if g.new and g.t and g.t >= d.start and g.t <= (d.finish or now()) then loot[#loot + 1] = { link = g.new, n = 1, worn = true } end
+  end
+  d.loot = loot
+end
+
+local function currentDungeon(s)
+  return s and s.dungeonNow and s.dungeons and s.dungeons[s.dungeonNow]
+end
+ns.CurrentDungeon = function() return currentDungeon(session) end
+
+local function checkInstance(s)
+  local kind = readInstance()
+  local zone = readZone()
+  local d = s.dungeonNow and s.dungeons and s.dungeons[s.dungeonNow]
+  if d and (not kind or d.name ~= zone) then
+    d.finish = now()
+    dungeonLoot(s, d)
+    d.bagStart = nil
+    s.dungeonNow, d = nil, nil
+  end
+  if kind and zone and not d then
+    s.dungeons = s.dungeons or {}
+    s.dungeons[#s.dungeons + 1] = { name = zone, kind = kind, start = now(), finish = now(), with = {},
+      xp = 0, money = 0, deaths = 0, bosses = {}, loot = {}, bagStart = bagCounts() }
+    s.dungeonNow = #s.dungeons
+  end
+  accrueGroup(s)
+end
+
+-- atLogout: the client returns 0 for XP, money and item level while logging
+-- out, so keep the last good values instead of reading them then
+local function updateEnd(atLogout)
   local s = session
   if not s then return end
-  local lvl, xp, max = readXP()
-  if lvl then s.endLevel, s.endXP, s.endXPMax = lvl, xp, max end
-  s.endMoney = safe(GetMoney) or s.endMoney
-  s.endRested = safe(GetXPExhaustion) or 0
-  s.endIlvl = readItemLevel() or s.endIlvl
+  accrueZone(s)
+  if not atLogout and currentDungeon(s) then dungeonLoot(s, currentDungeon(s)) end
+  if not atLogout then
+    accrueGroup(s)
+    local lvl, xp, max = readXP()
+    if lvl and max and max > 0 then s.endLevel, s.endXP, s.endXPMax = lvl, xp, max end
+    local money = safe(GetMoney)
+    if money and (money > 0 or (s.endMoney or 0) == 0) then s.endMoney = money end
+    local rested = safe(GetXPExhaustion)
+    if rested or not s.endRested then s.endRested = rested or 0 end
+    local ilvl = readItemLevel()
+    if ilvl and ilvl > 0 then s.endIlvl = ilvl end
+    local hk = readHK()
+    if hk and s.hkStart and hk >= s.hkStart then s.hkKills = hk - s.hkStart end
+  end
   s.lastSeen = now()
 end
 
@@ -203,7 +473,10 @@ local function newSession()
     xpGained = 0, xpFromKills = 0, xpFromQuests = 0,
     moneyFromQuests = 0, moneyLooted = 0,
     kills = 0, deaths = 0, quests = 0, duelsWon = 0, duelsLost = 0,
-    mobs = {}, duels = {}, levels = {}, gearChanges = {},
+    pvpKills = 0, pvpDeaths = 0, victims = {}, killers = {}, hkStart = readHK(),
+    mobs = {}, duels = {}, levels = {}, gearChanges = {}, zones = {},
+    zoneNow = readZone(), zoneSince = now(), levelPlay = {}, levelZones = {}, levelTrackFrom = now(),
+    group = {}, groupNow = readGroup(), groupSince = now(), dungeons = {},
     profStart = readProfessions(),
     gearNow = readGear(),
   }
@@ -224,6 +497,8 @@ local function ensureChar()
   local className, classFile = safe(UnitClass, "player")
   char.class, char.classFile = className or char.class, classFile or char.classFile
   char.race = safe(UnitRace, "player") or char.race
+  local full = ns.FullName("player")
+  if hasSurname(full) then char.fullName = full end
   return true
 end
 
@@ -231,10 +506,15 @@ local function startOrResume(isReload)
   if not ensureChar() then return end
   local sessions = char.sessions
   local last = sessions[#sessions]
+  local fresh = false
   if isReload and last then
     -- /reload fires PLAYER_LOGOUT too; keep counting the same session
     last.finish, last.crashed = nil, nil
     last.reloads = (last.reloads or 0) + 1
+    last.zoneNow, last.zoneSince = readZone() or last.zoneNow, now()
+    last.levelNow = safe(UnitLevel, "player") or last.levelNow
+    last.groupNow, last.groupSince = readGroup(), now()
+    last.hkStart = last.hkStart or readHK()
     session = last
   else
     if last and not last.finish then
@@ -243,29 +523,53 @@ local function startOrResume(isReload)
     session = newSession()
     sessions[#sessions + 1] = session
     while #sessions > MAX_SESSIONS_PER_CHAR do table.remove(sessions, 1) end
+    fresh = last and session.start - sessionEnd(last) >= ns.RunGap()
   end
   local lvl, xp, max = readXP()
   if lvl then xpState = { lvl, xp, max } end
+  checkInstance(session)
   updateEnd()
   changed()
+  if fresh and ns.OnFreshRun then ns.OnFreshRun() end
 end
 
-local function finishSession()
+local function finishSession(atLogout)
   if not session then return end
-  updateEnd()
-  session.profEnd = readProfessions()
+  updateEnd(atLogout)
+  if not atLogout then
+    local prof = readProfessions()
+    if next(prof) then session.profEnd = prof end
+  end
   session.finish = now()
+end
+
+-- earlier versions saved zeros at logout; fill those from the next session's
+-- start (or the session's own start) so old runs show sensible numbers
+local function repairSessions(list)
+  for i, s in ipairs(list) do
+    local nxt = list[i + 1]
+    if (s.endXPMax or 0) == 0 and (s.startXPMax or 0) > 0 then
+      local src = (nxt and (nxt.startXPMax or 0) > 0) and nxt or s
+      s.endLevel, s.endXP, s.endXPMax = src.startLevel, src.startXP, src.startXPMax
+    end
+    if (s.endMoney or 0) == 0 and (s.startMoney or 0) > 0 then
+      s.endMoney = nxt and nxt.startMoney or s.startMoney
+    end
+    if (s.endIlvl or 0) == 0 then s.endIlvl = s.startIlvl end
+    if type(s.profEnd) ~= "table" or next(s.profEnd) == nil then
+      s.profEnd = (nxt and nxt.profStart) or s.profStart or {}
+    end
+  end
 end
 
 ---------------------------------------------------------------------------
 -- runs: sessions merged when you log back in quickly
 ---------------------------------------------------------------------------
 
-local function sessionEnd(s) return s.finish or s.lastSeen or s.start end
-
 -- true when session b starts a new run after session a
 local function splits(a, b)
-  return b.newRun or b.start - sessionEnd(a) >= ns.RUN_GAP_SECONDS
+  if b.mergePrev then return false end -- joined by hand
+  return b.newRun or b.start - sessionEnd(a) >= ns.RunGap()
 end
 
 local function mergeRun(list, first, last)
@@ -279,8 +583,10 @@ local function mergeRun(list, first, last)
     endRested = z.endRested or 0, startIlvl = a.startIlvl, endIlvl = z.endIlvl,
     xpGained = 0, xpFromKills = 0, xpFromQuests = 0, moneyFromQuests = 0, moneyLooted = 0,
     kills = 0, deaths = 0, quests = 0, duelsWon = 0, duelsLost = 0,
-    mobs = {}, duels = {}, levels = {}, gearChanges = {},
+    pvpKills = 0, pvpDeaths = 0, victims = {}, killers = {},
+    mobs = {}, duels = {}, levels = {}, gearChanges = {}, zones = {}, group = {}, dungeons = {},
     profStart = a.profStart or {}, profEnd = z.profEnd or {},
+    first = first, last = last,
   }
   if r.live then r.finish = now() end
   for i = first, last do
@@ -292,9 +598,26 @@ local function mergeRun(list, first, last)
       r[k] = r[k] + (s[k] or 0)
     end
     for mob, n in pairs(s.mobs or {}) do inc(r.mobs, mob, n) end
+    -- named kills from chat, or the honor counter if it saw more (hidden chat)
+    local honorable = s.honorNamed or ((s.pvpKills or 0) - (s.greyKills or 0))
+    r.pvpKills = r.pvpKills + math.max(honorable, s.hkKills or 0) + (s.greyKills or 0)
+    r.pvpDeaths = r.pvpDeaths + (s.pvpDeaths or 0)
+    for name, n in pairs(s.victims or {}) do inc(r.victims, ns.NormalizeName(name), n) end
+    r.fights = r.fights or {}
+    for _, f in ipairs(s.fights or {}) do r.fights[#r.fights + 1] = f end
+    for name, n in pairs(s.killers or {}) do inc(r.killers, ns.NormalizeName(name), n) end
+    for zone, n in pairs(s.zones or {}) do inc(r.zones, zone, n) end
+    if s == session and s.zoneNow and s.zoneSince then inc(r.zones, s.zoneNow, math.max(0, now() - s.zoneSince)) end
+    if s.note and s.note ~= "" then r.note = s.note end
+    for name, n in pairs(s.group or {}) do inc(r.group, ns.NormalizeName(name), n) end
+    if s == session and s.groupNow and s.groupSince then
+      for _, name in ipairs(s.groupNow) do inc(r.group, ns.NormalizeName(name), math.max(0, now() - s.groupSince)) end
+    end
+    for _, d in ipairs(s.dungeons or {}) do r.dungeons[#r.dungeons + 1] = d end
     for _, k in ipairs({ "duels", "levels", "gearChanges" }) do
       for _, v in ipairs(s[k] or {}) do r[k][#r[k] + 1] = v end
     end
+    if ns.MergeExtra then ns.MergeExtra(r, s) end -- other modules add their own fields
     if s.crashed then r.crashed = true end
   end
   return r
@@ -322,6 +645,193 @@ function ns.GetRuns(onlyLast)
 end
 
 function ns.GetCharacter() return char end
+
+-- join a run with the one before it
+function ns.MergeWithPrevious(run)
+  if not char or not run or not run.first or run.first <= 1 then return false end
+  local s = char.sessions[run.first]
+  s.mergePrev, s.newRun = true, nil
+  changed()
+  return true
+end
+
+-- one note per run, kept on the run's last session
+function ns.SetNote(run, text)
+  if not char or not run or not run.first then return end
+  text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 120)
+  for i = run.first, run.last do
+    local s = char.sessions[i]
+    if s then s.note = nil end
+  end
+  local s = char.sessions[run.last]
+  if s and text ~= "" then s.note = text end
+  changed()
+end
+
+-- players you were grouped with for at least minSeconds, most time first
+function ns.PlayedWith(run, minSeconds)
+  local out = {}
+  for name, sec in pairs(run.group or {}) do
+    if sec >= (minSeconds or ns.TogetherSeconds()) then out[#out + 1] = { name = name, sec = sec } end
+  end
+  table.sort(out, function(a, b) return a.sec > b.sec end)
+  return out
+end
+
+-- every logged fight, oldest first
+function ns.AllFights()
+  if not char then return {} end
+  -- sessions are in time order and so are their fights; keep that order
+  local out = {}
+  for _, s in ipairs(char.sessions) do
+    for _, f in ipairs(s.fights or {}) do out[#out + 1] = f end
+  end
+  return out
+end
+
+function ns.LifetimeHK() return readHK() end
+
+-- dungeon runs over all sessions, oldest first. Going back in within 20 min
+-- (after a wipe or a corpse run) counts as the same run.
+function ns.DungeonRuns()
+  if not char then return {} end
+  local visits = {}
+  for _, s in ipairs(char.sessions) do
+    for _, d in ipairs(s.dungeons or {}) do visits[#visits + 1] = { d = d, live = (s == session and currentDungeon(s) == d) } end
+  end
+  table.sort(visits, function(a, b) return a.d.start < b.d.start end)
+  local runs = {}
+  for _, v in ipairs(visits) do
+    local d, last = v.d, runs[#runs]
+    if not (last and last.name == d.name and d.start - last.finish < 20 * 60) then
+      last = { name = d.name, kind = d.kind, start = d.start, finish = d.finish or d.start, visits = 0,
+               xp = 0, money = 0, deaths = 0, bosses = {}, loot = {}, with = {}, tracked = false }
+      runs[#runs + 1] = last
+    end
+    last.visits = last.visits + 1
+    last.finish = math.max(last.finish, v.live and now() or (d.finish or d.start))
+    last.live = v.live or nil
+    if d.xp then last.tracked = true end
+    last.xp, last.money, last.deaths = last.xp + (d.xp or 0), last.money + (d.money or 0), last.deaths + (d.deaths or 0)
+    for _, b in ipairs(d.bosses or {}) do
+      local dup = false
+      for _, x in ipairs(last.bosses) do if x == b then dup = true end end
+      if not dup then last.bosses[#last.bosses + 1] = b end
+    end
+    for _, l in ipairs(d.loot or {}) do last.loot[#last.loot + 1] = l end
+    for n in pairs(d.with or {}) do last.with[ns.NormalizeName(n)] = true end
+  end
+  return runs
+end
+
+-- time played at each level and where, oldest level first.
+-- Sessions from before this was tracked are estimated from their zones and
+-- level-up times (marked estimated = true).
+function ns.LevelTimeline()
+  if not char then return {} end
+  local by = {}
+  local function lv(n)
+    by[n] = by[n] or { level = n, play = 0, zones = {} }
+    return by[n]
+  end
+  for _, s in ipairs(char.sessions) do
+    local stop = (s == session) and now() or sessionEnd(s)
+    for _, l in ipairs(s.levels or {}) do
+      local e = lv(l.level)
+      if not e.reached or l.t < e.reached then e.reached = l.t end
+    end
+    -- estimate a stretch [from, to) of a session: split at level-ups, zones in proportion
+    local function estimate(from, to, zones)
+      local total = math.max(0, to - from)
+      if total <= 0 then return end
+      local cuts, prevT, prevL = {}, from, s.startLevel
+      for _, l in ipairs(s.levels or {}) do
+        if l.t <= from then prevL = l.level
+        elseif l.t < to then
+          cuts[#cuts + 1] = { level = prevL, sec = l.t - prevT }
+          prevT, prevL = l.t, l.level
+        end
+      end
+      cuts[#cuts + 1] = { level = prevL, sec = math.max(0, to - prevT) }
+      local zoneTotal = 0
+      for _, sec in pairs(zones) do zoneTotal = zoneTotal + sec end
+      for _, c in ipairs(cuts) do
+        if c.level then
+          local e = lv(c.level)
+          e.play, e.estimated = e.play + c.sec, true
+          if zoneTotal > 0 then
+            for z, sec in pairs(zones) do inc(e.zones, z, sec * c.sec / total) end
+          end
+        end
+      end
+    end
+
+    local tracked = s.levelPlay and next(s.levelPlay) and s.levelTrackFrom
+    local from = tracked and s.levelTrackFrom or stop
+    if from - s.start > 60 then
+      -- before tracking: zones not yet counted per level
+      local left = {}
+      for z, sec in pairs(s.zones or {}) do left[z] = sec end
+      for _, zs in pairs(s.levelZones or {}) do
+        for z, sec in pairs(zs) do left[z] = math.max(0, (left[z] or 0) - sec) end
+      end
+      estimate(s.start, from, left)
+    end
+    if tracked then
+      for n, sec in pairs(s.levelPlay) do lv(n).play = lv(n).play + sec end
+      for n, zs in pairs(s.levelZones or {}) do
+        for z, sec in pairs(zs) do inc(lv(n).zones, z, sec) end
+      end
+      if s == session and s.zoneSince and now() > s.zoneSince then -- time since the last tick
+        local n, d = s.levelNow or s.endLevel, now() - s.zoneSince
+        if n then
+          lv(n).play = lv(n).play + d
+          if s.zoneNow then inc(lv(n).zones, s.zoneNow, d) end
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, e in pairs(by) do if e.play > 0 or e.reached then out[#out + 1] = e end end
+  table.sort(out, function(a, b) return a.level < b.level end)
+  return out
+end
+
+-- personal bests ------------------------------------------------------------
+
+ns.BESTS = {
+  { key = "xph", label = "Best XP/hour", short = "XP/hour",
+    value = function(r) if r.playSeconds >= 30 * 60 then return r.xpGained / (r.playSeconds / 3600) end end },
+  { key = "xp", label = "Most XP", short = "most XP", value = function(r) return r.xpGained end },
+  { key = "gold", label = "Most gold", short = "most gold", value = function(r) return r.endMoney - r.startMoney end },
+  { key = "kills", label = "Most mobs killed", short = "most mobs", value = function(r) return r.kills end },
+  { key = "long", label = "Longest run", short = "longest run", value = function(r) return r.playSeconds end },
+}
+
+-- record holders among runs[1..upto]: { key = { index, value } }
+function ns.GetBests(runs, upto)
+  local out = {}
+  for _, b in ipairs(ns.BESTS) do
+    for i = 1, upto or #runs do
+      local v = b.value(runs[i])
+      if v and v > 0 and (not out[b.key] or v > out[b.key].value) then out[b.key] = { index = i, value = v } end
+    end
+  end
+  return out
+end
+
+-- records that run i set when it happened (beat every run before it)
+function ns.NewBests(runs, i)
+  local list = {}
+  if i <= 1 then return list end
+  local before = ns.GetBests(runs, i - 1)
+  for _, b in ipairs(ns.BESTS) do
+    local v = b.value(runs[i])
+    local prev = before[b.key]
+    if v and v > 0 and (not prev or v > prev.value) then list[#list + 1] = b end
+  end
+  return list
+end
 function ns.GetSession() return session end
 
 ---------------------------------------------------------------------------
@@ -336,16 +846,35 @@ function H.ADDON_LOADED(name)
   ForeverRunLogDB.version = DB_VERSION
   ForeverRunLogDB.characters = ForeverRunLogDB.characters or {}
   ForeverRunLogDB.settings = ForeverRunLogDB.settings or {}
+  for _, c in pairs(ForeverRunLogDB.characters) do
+    if type(c.sessions) == "table" then pcall(repairSessions, c.sessions) end
+  end
   if ns.OnLoaded then ns.OnLoaded() end
 end
 
 function H.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
   if isInitialLogin or isReloadingUi or not session then
     startOrResume(isReloadingUi and not isInitialLogin)
+  else
+    H.ZONE_CHANGED_NEW_AREA()
   end
 end
 
-function H.PLAYER_LOGOUT() finishSession() end
+function H.ZONE_CHANGED_NEW_AREA()
+  if not session then return end
+  accrueZone(session)
+  session.zoneNow = readZone() or session.zoneNow
+  checkInstance(session)
+  changed()
+end
+
+function H.GROUP_ROSTER_UPDATE()
+  if not session then return end
+  accrueGroup(session)
+  changed()
+end
+
+function H.PLAYER_LOGOUT() finishSession(true) end
 
 function H.PLAYER_XP_UPDATE(unit)
   if (unit and unit ~= "player") or not session then return end
@@ -355,15 +884,23 @@ function H.PLAYER_XP_UPDATE(unit)
     local d = 0
     if lvl == xpState[1] then d = xp - xpState[2]
     elseif lvl > xpState[1] then d = (xpState[3] - xpState[2]) + xp end
-    if d > 0 then session.xpGained = session.xpGained + d end
+    if d > 0 then
+      session.xpGained = session.xpGained + d
+      local dg = currentDungeon(session)
+      if dg then dg.xp = (dg.xp or 0) + d end
+    end
   end
   xpState = { lvl, xp, max }
+  if session.levelNow and lvl ~= session.levelNow then accrueZone(session) end
+  session.levelNow = lvl
   session.endLevel, session.endXP, session.endXPMax = lvl, xp, max
   changed()
 end
 
 function H.PLAYER_LEVEL_UP(level)
   if not session or isSecret(level) then return end
+  accrueZone(session) -- time so far belongs to the old level
+  session.levelNow = level
   session.levels[#session.levels + 1] = { level = level, t = now() }
   changed()
 end
@@ -403,6 +940,125 @@ function H.CHAT_MSG_SYSTEM(msg)
   changed()
 end
 
+-- one kill per player per 30 s, whichever signal sees it first
+-- honorable kills also move the honor counter; no-honor ones (low-level
+-- players) don't, so they're kept apart: total = max(named honorable, counter) + no-honor
+-- who a player is, read from a unit we can see (target, nameplate)
+local function unitInfo(unit)
+  if not unit then return {} end
+  local _, classFile = safe(UnitClass, unit)
+  local level = safe(UnitLevel, unit)
+  return {
+    class = classFile, level = (type(level) == "number" and level > 0) and level or nil,
+    race = safe(UnitRace, unit), guild = safe(GetGuildInfo, unit),
+  }
+end
+
+-- a visible unit for this player name, if any
+local function findUnit(name)
+  local first = firstOf(name)
+  local function same(u)
+    local n = safe(UnitName, u)
+    return n and (n == name or n == first or firstOf(n) == first)
+  end
+  if isEnemyPlayer("target") and same("target") then return "target" end
+  for i = 1, 40 do
+    local u = "nameplate" .. i
+    if isEnemyPlayer(u) and same(u) then return u end
+  end
+end
+
+-- one entry in the fight log
+local function logFight(kind, name, unit, extra)
+  local s = session
+  s.fights = s.fights or {}
+  local f = unitInfo(unit)
+  f.t, f.kind, f.name = now(), kind, name
+  f.zone, f.myLevel = readZone(), safe(UnitLevel, "player")
+  local _, inst = safe(IsInInstance)
+  if inst == "pvp" or inst == "arena" then f.bg = true end
+  if s.groupNow and #s.groupNow > 0 then
+    f.with = {}
+    for i, n in ipairs(s.groupNow) do f.with[i] = n end
+  end
+  for k, v in pairs(extra or {}) do f[k] = v end
+  s.fights[#s.fights + 1] = f
+  if ns.OnFight then pcall(ns.OnFight, f) end
+  return f
+end
+
+-- killed someone who killed you in the last 10 minutes?
+local function isRevenge(name)
+  local first = firstOf(name)
+  for _, s in ipairs(char.sessions) do
+    for i = #(s.fights or {}), 1, -1 do
+      local f = s.fights[i]
+      if now() - f.t > 600 then break end
+      if f.kind == "death" and f.name and firstOf(f.name) == first then return true end
+    end
+  end
+  return false
+end
+
+local recentKill = {}
+local function countPvpKill(name, honorable)
+  if not session or not name then return end
+  name = ns.NormalizeName(name)
+  local k = firstOf(name):lower()
+  if recentKill[k] and now() - recentKill[k] < 30 then return end
+  recentKill[k] = now()
+  if honorable == nil then -- seen via target: honorable if the counter moved past what we've named
+    local hk = readHK()
+    honorable = hk and session.hkStart and (hk - session.hkStart) > (session.honorNamed or 0) or false
+  end
+  if honorable then session.honorNamed = (session.honorNamed or 0) + 1
+  else session.greyKills = (session.greyKills or 0) + 1 end
+  session.pvpKills = (session.pvpKills or 0) + 1
+  session.victims = session.victims or {}
+  inc(session.victims, name)
+  logFight("kill", name, findUnit(name), { honorable = honorable or nil, revenge = isRevenge(name) or nil })
+  changed()
+end
+
+function H.CHAT_MSG_COMBAT_HONOR_GAIN(msg)
+  if not session or not msg or isSecret(msg) then return end
+  local args = matchAny(HONOR, msg)
+  if args and args[1] then countPvpKill(args[1], true) end
+end
+
+-- low-level players give no honor message; if the enemy player you were
+-- fighting is dead when combat ends, count it
+function H.PLAYER_REGEN_ENABLED()
+  if not session or not isEnemyPlayer("target") then return end
+  if not safe(UnitIsDeadOrGhost, "target") then return end
+  countPvpKill(ns.FullName("target"))
+end
+
+-- boss kills inside a dungeon
+local function bossKilled(name)
+  local dg = currentDungeon(session)
+  if not dg or type(name) ~= "string" or isSecret(name) then return end
+  dg.bosses = dg.bosses or {}
+  for _, b in ipairs(dg.bosses) do if b == name then return end end
+  dg.bosses[#dg.bosses + 1] = name
+  changed()
+end
+function H.ENCOUNTER_END(_, name, _, _, success) if success == 1 or success == true then bossKilled(name) end end
+function H.BOSS_KILL(_, name) bossKilled(name) end
+
+function H.PLAYER_PVP_KILLS_CHANGED()
+  if not session then return end
+  local hk = readHK()
+  if hk and session.hkStart and hk >= session.hkStart then session.hkKills = hk - session.hkStart; changed() end
+end
+
+local function learnFromChat(_, sender, _, _, _, _, _, _, _, _, _, guid) ns.LearnName(sender, guid) end
+for _, e in ipairs({ "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID",
+                     "CHAT_MSG_RAID_LEADER", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_WHISPER",
+                     "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_CHANNEL", "CHAT_MSG_EMOTE" }) do
+  H[e] = learnFromChat
+end
+
 function H.CHAT_MSG_MONEY(msg)
   if not session or not msg or isSecret(msg) then return end
   local c = parseCoins(msg)
@@ -415,9 +1071,30 @@ function H.PLAYER_MONEY()
   changed()
 end
 
+-- the game doesn't tell addons who killed you; guess from your target and
+-- from enemy players whose target is you
+local function guessKiller()
+  if isEnemyPlayer("target") then return ns.FullName("target"), "target" end
+  for i = 1, 40 do
+    local u = "nameplate" .. i
+    if isEnemyPlayer(u) and safe(UnitIsUnit, u .. "target", "player") then return ns.FullName(u), u end
+  end
+  local _, kind = safe(IsInInstance)
+  if kind == "pvp" or kind == "arena" then return "?" end -- battleground: someone did
+end
+
 function H.PLAYER_DEAD()
   if not session then return end
   session.deaths = session.deaths + 1
+  local dg = currentDungeon(session)
+  if dg then dg.deaths = (dg.deaths or 0) + 1 end
+  local killer, unit = guessKiller()
+  if killer then
+    session.pvpDeaths = (session.pvpDeaths or 0) + 1
+    session.killers = session.killers or {}
+    inc(session.killers, killer)
+    logFight("death", killer, unit)
+  end
   changed()
 end
 
@@ -435,7 +1112,9 @@ end
 
 function H.SKILL_LINES_CHANGED()
   if not session then return end
-  session.profEnd = readProfessions()
+  local prof = readProfessions()
+  if not next(prof) then return end
+  session.profEnd = prof
   changed()
 end
 H.TRADE_SKILL_LIST_UPDATE = H.SKILL_LINES_CHANGED
