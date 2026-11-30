@@ -11,21 +11,66 @@ STATE = {
 local tickers = {}
 
 function time() return STATE.now end
-function print(...) end
+PRINTED, SENT = {}, {}
+function print(...)
+  local parts = {}
+  for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
+  PRINTED[#PRINTED + 1] = table.concat(parts, " ")
+end
+function SendChatMessage(msg, ch) SENT[#SENT + 1] = ch .. ": " .. msg end
+function IsInGuild() return true end
+function IsInGroup() return STATE.inGroup == true end
+function IsInRaid() return false end
 function issecretvalue(v) return type(v) == "table" and v.__secret == true end
 
-function UnitName() return STATE.name end
+function UnitName(unit)
+  if unit == nil or unit == "player" then return STATE.name end
+  if unit == "target" then return STATE.target and STATE.target.name or nil end
+  local i = tonumber((unit or ""):match("^party(%d)$") or (unit or ""):match("^raid(%d+)$"))
+  return i and STATE.party and STATE.party[i] or nil
+end
+function UnitIsUnit(a, b) return a == b end
+function UnitGUID(unit) local n = UnitName(unit) return n and ("Player-" .. n) or nil end
+function GetNumGroupMembers() return (STATE.party and #STATE.party > 0) and (#STATE.party + 1) or 0 end
+function IsInInstance() if STATE.instance then return true, STATE.instance end return false, "none" end
+function Ambiguate(name) return name end
+ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
+RAID_CLASS_COLORS = { SHAMAN = { colorStr = "ff0070dd" }, ROGUE = { colorStr = "fffff569" }, WARRIOR = { colorStr = "ffc69b6d" } }
+ADDON_OUT, CHAT_FILTERS = {}, {}
+C_ChatInfo = {
+  RegisterAddonMessagePrefix = function() return true end,
+  SendAddonMessage = function(prefix, msg, ch, target)
+    assert(#msg <= 255, "addon message too long: " .. #msg)
+    ADDON_OUT[#ADDON_OUT + 1] = { prefix = prefix, msg = msg, ch = ch, target = target }
+    return 0
+  end,
+}
+function ChatFrame_AddMessageEventFilter(event, fn) CHAT_FILTERS[#CHAT_FILTERS + 1] = fn end
+C_FriendList = {
+  GetNumFriends = function() return #(STATE.friends or {}) end,
+  GetFriendInfoByIndex = function(i)
+    local f = (STATE.friends or {})[i]
+    if f then return { name = f[1], connected = f[2], className = f[3], level = f[4] } end
+  end,
+  ShowFriends = function() end,
+}
+function GetNumGuildMembers() return #(STATE.guildRoster or {}) end
+function GetGuildRosterInfo(i)
+  local g = STATE.guildRoster[i]
+  if g then return g[1], "Member", 1, g[4], g[3], "", "", "", g[2], 0, g[3]:upper(), 0, 0, false, false, 0, g[5] end
+end
+C_GuildInfo = { GuildRoster = function() end }
 function GetRealmName() return STATE.realm end
-function UnitClass() return "Shaman", "SHAMAN" end
-function UnitRace() return "Troll" end
+function UnitClass(u) local t = u == "target" and STATE.target if t then return t.class, t.class and t.class:upper() end return "Shaman", "SHAMAN" end
+function UnitRace(u) local t = u == "target" and STATE.target if t then return t.race end return "Troll" end
 function UnitFactionGroup() return "Horde" end
-function UnitLevel() return STATE.level end
-function UnitXP() return STATE.xp end
-function UnitXPMax() return STATE.xpMax end
+function UnitLevel(u) local t = u == "target" and STATE.target if t then return t.level end return STATE.level end
+function UnitXP() return STATE.atLogout and 0 or STATE.xp end
+function UnitXPMax() return STATE.atLogout and 0 or STATE.xpMax end
 function GetXPExhaustion() return STATE.rested end
-function GetMoney() return STATE.money end
+function GetMoney() return STATE.atLogout and 0 or STATE.money end
 function GetRealZoneText() return STATE.zone end
-function GetGuildInfo() return "Misguided" end
+function GetGuildInfo(u) local t = u == "target" and STATE.target if t then return t.guild end return "Misguided" end
 function GetAverageItemLevel() return STATE.ilvl or 38.4, STATE.ilvl or 38.4 end
 function GetInventoryItemLink(_, slot) return STATE.gear[slot] end
 function GetProfessions() return 1, 2 end
@@ -43,6 +88,14 @@ C_Timer = {
 }
 
 COMBATLOG_XPGAIN_FIRSTPERSON = "%s dies, you gain %d experience."
+COMBATLOG_HONORGAIN = "%s dies, honorable kill Rank: %s (Estimated Honor Points: %d)"
+function GetPVPLifetimeStats() return STATE.hk or 0, 0, 0 end
+-- STATE.target = { name =, enemy =, player =, dead = }
+local function T(unit) return unit == "target" and STATE.target or nil end
+function UnitExists(unit) if unit == "player" then return true end return T(unit) ~= nil end
+function UnitIsPlayer(unit) if unit == "player" then return true end local t = T(unit) return t and t.player or false end
+function UnitCanAttack(a, b) local t = T(b) return t and t.enemy or false end
+function UnitIsDeadOrGhost(unit) local t = T(unit) return t and t.dead or false end
 COMBATLOG_XPGAIN_EXHAUSTION1 = "%s dies, you gain %d experience. (%s exp %s bonus)"
 LOOT_ITEM_SELF = "You receive loot: %s."
 LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
@@ -141,9 +194,10 @@ function Dump(root)
   local out = {}
   local function walk(o)
     if not o.shown then return end
-    if o.kind == "FontString" and o.text and o.text ~= "" then
-      local t = o.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cnIQ%d:", ""):gsub("|r", "")
-        :gsub("|H.-|h(.-)|h", "%1"):gsub("|T[^|]-GoldIcon[^|]-|t", "g"):gsub("|T[^|]-SilverIcon[^|]-|t", "s"):gsub("|T[^|]-CopperIcon[^|]-|t", "c")
+    local text = rawget(o, "text")
+    if o.kind == "FontString" and text and text ~= "" then
+      local t = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cnIQ%d:", ""):gsub("|r", "")
+        :gsub("|H.-|h(.-)|h", "%1"):gsub("|T[^|]-GoldIcon[^|]-|t", "g"):gsub("|T[^|]-SilverIcon[^|]-|t", "s"):gsub("|T[^|]-CopperIcon[^|]-|t", "c"):gsub("|T[^|]-RaidTargetingIcon[^|]-|t", "*")
       out[#out + 1] = t
     end
     for _, c in ipairs(o.children) do walk(c) end
@@ -199,3 +253,61 @@ function SerializeSV(name, value)
   out[#out + 1] = "\n"
   return table.concat(out)
 end
+
+C_AddOns = C_AddOns or {}
+C_AddOns.GetAddOnMetadata = function(name, key) if key == "Version" then return "__TOC_VERSION__" end end
+
+-- items: class 7 = trade goods; prices in STATE.itemSell / STATE.ahPrice
+local function linkID(link) return tonumber(tostring(link):match("item:(%d+)")) end
+function GetItemInfoInstant(link)
+  local id = linkID(link)
+  if not id then return nil end
+  return id, "", "", "", 0, (STATE.itemClass or {})[id] or 4, 0
+end
+C_Item.GetItemInfoInstant = GetItemInfoInstant
+function GetItemInfo(link)
+  local id = linkID(link)
+  return "Item", link, 1, 1, 1, "", "", 1, "", 0, (STATE.itemSell or {})[id] or 0
+end
+Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function(_, link) return (STATE.ahPrice or {})[linkID(link)] end } } }
+
+-- secure hooks: run after the original
+function hooksecurefunc(name, fn)
+  local orig = _G[name]
+  _G[name] = function(...) local r = { orig(...) } fn(...) return unpack(r) end
+end
+function RepairAllItems()
+  STATE.money = STATE.money - (STATE.repairCost or 0)
+  Fire("PLAYER_MONEY")
+  Fire("UPDATE_INVENTORY_DURABILITY")
+end
+
+-- mailbox: STATE.inbox = { { sender, subject, money, invoice, item } }
+function GetInboxNumItems() return #(STATE.inbox or {}) end
+function GetInboxHeaderInfo(i)
+  local m = STATE.inbox[i]
+  if m then return nil, nil, m.sender, m.subject, m.money end
+end
+function GetInboxInvoiceInfo(i)
+  local m = STATE.inbox[i]
+  if m and m.invoice then return m.invoice, m.item, "Buyer", m.money, m.money, 0, 0 end
+end
+
+-- bags: STATE.bagItems = { { id, link, quality, n } }, all in bag 0
+C_Container = {
+  GetContainerNumSlots = function(bag) return bag == 0 and #(STATE.bagItems or {}) or 0 end,
+  GetContainerItemInfo = function(bag, slot)
+    local it = bag == 0 and (STATE.bagItems or {})[slot]
+    if it then return { itemID = it[1], hyperlink = it[2], quality = it[3], stackCount = it[4] } end
+  end,
+}
+
+SOUNDS_PLAYED = {}
+-- sound 8213 "doesn't exist" here, to test falling back to the next candidate
+function PlaySound(id, channel)
+  if id == 8213 then return false end
+  SOUNDS_PLAYED[#SOUNDS_PLAYED + 1] = id
+  return true
+end
+SOUNDKIT = { RAID_WARNING = 8959 }
+function UnitFactionGroup() return "Horde", "Horde" end
