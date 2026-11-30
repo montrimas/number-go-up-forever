@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Forever Run Log
+## Notes: Records what you achieve each play session (XP, levels, quests, kills, loot, gold, gear, rep, professions) for a local HTML report.
+## Author: Gedas
+## Version: 0.1.0
+## SavedVariables: ForeverRunLogDB
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+
+ForeverRunLog.lua

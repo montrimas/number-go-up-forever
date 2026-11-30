@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forever Run Log</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #111111;
+    --surface-1: #191919;
+    --surface-2: #222222;
+    --border: #2c2c2c;
+    --grid: #2a2a2a;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --text-muted: #6f6f6f;
+    --series-1: #338ced;
+    --accent: #338ced;
+    --gold: #ffd100; --silver: #c7c7cf; --copper: #c8834f;
+    --q0: #9d9d9d; --q1: #ffffff; --q2: #1eff00; --q3: #0070dd; --q4: #a335ee; --q5: #ff8000; --q6: #e6cc80; --q7: #00ccff;
+    --bad: #eb6263;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .num { font-variant-numeric: tabular-nums; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+           padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; margin-right: auto; letter-spacing: .02em; }
+  header .src { color: var(--text-muted); font-size: 12px; }
+  select, button, .filebtn { background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--border);
+           border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover, .filebtn:hover, select:hover { border-color: #444; }
+  button:disabled { opacity: .35; cursor: default; }
+  .filebtn input { display: none; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px; }
+  .runbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+  .runbar h2 { margin: 0; font-size: 22px; font-weight: 600; }
+  .runbar .when { color: var(--text-secondary); }
+  .runbar .spacer { flex: 1; }
+  .tag { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+  .level { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 14px; }
+  .level .top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+  .level .big { font-size: 30px; font-weight: 650; }
+  .level .sub { color: var(--text-secondary); }
+  .xpbar { position: relative; height: 12px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+  .xpbar .before { position: absolute; inset: 0 auto 0 0; background: #3a3a3a; }
+  .xpbar .gain { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 0 4px 4px 0; }
+  .xpbar-legend { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 12px; }
+  .tile .value { font-size: 24px; font-weight: 650; margin-top: 2px; }
+  .tile .note { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+  .card h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .06em; }
+  .card .empty { color: var(--text-muted); }
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .rows li { display: flex; gap: 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid #232323; }
+  .rows li:last-child { border-bottom: 0; }
+  .rows .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rows .side { color: var(--text-secondary); white-space: nowrap; }
+  .scroll { max-height: 340px; overflow: auto; }
+  .bar { height: 6px; background: var(--surface-2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 0 3px 3px 0; }
+  .zone-row { padding: 6px 0; }
+  .zone-row .line { display: flex; justify-content: space-between; gap: 10px; }
+  .item { font-weight: 500; }
+  .q0 { color: var(--q0); } .q1 { color: var(--q1); } .q2 { color: var(--q2); } .q3 { color: var(--q3); }
+  .q4 { color: var(--q4); } .q5 { color: var(--q5); } .q6 { color: var(--q6); } .q7 { color: var(--q7); }
+  .coin-g { color: var(--gold); } .coin-s { color: var(--silver); } .coin-c { color: var(--copper); }
+  .neg { color: var(--bad); }
+  .qsum { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: var(--text-secondary); }
+  .tl-time { color: var(--text-muted); width: 44px; flex: none; }
+  .tl-kind { width: 64px; flex: none; color: var(--text-secondary); font-size: 12px; }
+  .chart-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; position: relative; }
+  .chart-card h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .chart-card .sub { color: var(--text-secondary); font-size: 12px; margin-bottom: 10px; }
+  #chart svg { display: block; width: 100%; height: 260px; }
+  .axis text { fill: var(--text-secondary); font-size: 11px; }
+  .tip { position: absolute; pointer-events: none; background: #2b2b2b; border: 1px solid #3a3a3a; border-radius: 6px;
+         padding: 6px 9px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; }
+  .tip b { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid #262626; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--surface-2); }
+  tbody tr.sel { background: #1d2a38; }
+  .table-wrap { overflow-x: auto; }
+  .drop { border: 2px dashed #3a3a3a; border-radius: 12px; padding: 48px 24px; text-align: center; color: var(--text-secondary); margin-top: 40px; }
+  .drop code { background: var(--surface-2); padding: 2px 6px; border-radius: 4px; color: var(--text-primary); font-size: 12px; word-break: break-all; }
+  .drop h2 { color: var(--text-primary); margin-top: 0; }
+  body.dragging .drop, body.dragging main { outline: 2px dashed var(--accent); outline-offset: -8px; }
+  .err { color: var(--bad); margin: 12px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Forever Run Log</h1>
+  <span class="src" id="src"></span>
+  <select id="charSel" aria-label="Character" hidden></select>
+  <label class="filebtn">Open file…<input type="file" id="file" accept=".lua,.txt"></label>
+</header>
+<main id="main"></main>
+
+<script>window.RUNLOG_FILES = null;</script>
+<script>/*__RUNLOG_DATA__*/</script>
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- Lua SavedVariables parser
+function parseSavedVariables(text) {
+  let i = 0;
+  const n = text.length;
+  const fail = (msg) => { throw new Error(msg + " at character " + i); };
+  function ws() {
+    for (;;) {
+      while (i < n && /\s/.test(text[i])) i++;
+      if (text.startsWith("--", i)) {
+        const long = text.slice(i + 2).match(/^\[(=*)\[/);
+        if (long) {
+          const end = text.indexOf("]" + long[1] + "]", i);
+          i = end < 0 ? n : end + long[1].length + 2;
+        } else {
+          while (i < n && text[i] !== "\n") i++;
+        }
+        continue;
+      }
+      return;
+    }
+  }
+  function str() {
+    const q = text[i++];
+    let out = "";
+    while (i < n && text[i] !== q) {
+      let c = text[i++];
+      if (c === "\\") {
+        c = text[i++];
+        const map = { n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", f: "\f", v: "\v", "\\": "\\", '"': '"', "'": "'", "\n": "\n" };
+        if (c in map) out += map[c];
+        else if (/\d/.test(c)) {
+          let d = c;
+          while (d.length < 3 && /\d/.test(text[i])) d += text[i++];
+          out += String.fromCharCode(parseInt(d, 10));
+        } else out += c;
+      } else out += c;
+    }
+    i++;
+    // SavedVariables are UTF-8 bytes; \ddd escapes give raw bytes, so re-decode
+    if (/[\x80-\xff]/.test(out)) {
+      try { out = new TextDecoder().decode(Uint8Array.from(out, (ch) => ch.charCodeAt(0) & 0xff)); } catch (e) {}
+    }
+    return out;
+  }
+  function value() {
+    ws();
+    const c = text[i];
+    if (c === "{") return table();
+    if (c === '"' || c === "'") return str();
+    if (text.startsWith("[[", i)) { const e = text.indexOf("]]", i); const s = text.slice(i + 2, e); i = e + 2; return s; }
+    const word = /[A-Za-z_][A-Za-z0-9_]*/y; word.lastIndex = i;
+    let m = word.exec(text);
+    if (m) {
+      i = word.lastIndex;
+      if (m[0] === "true") return true;
+      if (m[0] === "false") return false;
+      if (m[0] === "nil") return null;
+      if (m[0] === "inf") return Infinity;
+      fail("unexpected word " + m[0]);
+    }
+    const num = /-?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|1\.#INF|inf)/y; num.lastIndex = i;
+    m = num.exec(text);
+    if (m) { i = num.lastIndex; return m[0].includes("INF") || m[0].endsWith("inf") ? (m[0][0] === "-" ? -Infinity : Infinity) : Number(m[0]); }
+    fail("unexpected character '" + c + "'");
+  }
+  function table() {
+    i++;
+    const obj = {};
+    let auto = 1, count = 0, seq = true;
+    for (;;) {
+      ws();
+      if (text[i] === "}") { i++; break; }
+      let key, val;
+      if (text[i] === "[" && text[i + 1] !== "[") {
+        i++; key = value(); ws(); if (text[i] !== "]") fail("expected ]"); i++;
+        ws(); if (text[i] !== "=") fail("expected ="); i++;
+        val = value();
+      } else {
+        const id = /([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)/y; id.lastIndex = i;
+        const m = id.exec(text);
+        if (m) { key = m[1]; i = id.lastIndex; val = value(); }
+        else { key = auto++; val = value(); }
+      }
+      if (val !== null) { obj[key] = val; count++; }
+      ws();
+      if (text[i] === "," || text[i] === ";") i++;
+    }
+    for (let k = 1; k <= count; k++) if (!(k in obj)) { seq = false; break; }
+    if (count > 0 && seq) { const arr = []; for (let k = 1; k <= count; k++) arr.push(obj[k]); return arr; }
+    return obj;
+  }
+  const out = {};
+  for (;;) {
+    ws();
+    if (i >= n) break;
+    const id = /([A-Za-z_][A-Za-z0-9_]*)\s*=/y; id.lastIndex = i;
+    const m = id.exec(text);
+    if (!m) fail("expected a variable name");
+    i = id.lastIndex;
+    out[m[1]] = value();
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- data helpers
+const list = (x) => (Array.isArray(x) ? x : x && typeof x === "object" ? Object.values(x) : []);
+const map = (x) => (x && typeof x === "object" ? x : {});
+// gear tables are keyed by slot (1..19); a complete set parses as an array
+const slotMap = (x) => { const o = {}; if (Array.isArray(x)) x.forEach((v, k) => (o[k + 1] = v)); else Object.assign(o, map(x)); return o; };
+
+const SLOTS = { 1: "Head", 2: "Neck", 3: "Shoulder", 4: "Shirt", 5: "Chest", 6: "Waist", 7: "Legs", 8: "Feet", 9: "Wrist",
+  10: "Hands", 11: "Ring", 12: "Ring", 13: "Trinket", 14: "Trinket", 15: "Back", 16: "Main hand", 17: "Off hand", 18: "Ranged", 19: "Tabard" };
+const QUALITY_NAMES = ["Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom"];
+const COLOR_Q = { "9d9d9d": 0, ffffff: 1, "1eff00": 2, "0070dd": 3, a335ee: 4, ff8000: 5, e6cc80: 6, "00ccff": 7 };
+
+function parseItem(link, q) {
+  const m = /\|Hitem:(\d+)[^|]*\|h\[(.*?)\]\|h/.exec(link || "");
+  let quality = typeof q === "number" ? q : null;
+  if (quality == null) {
+    const iq = /\|cnIQ(\d):/.exec(link || ""); if (iq) quality = +iq[1];
+  }
+  if (quality == null) {
+    const c = /\|c[0-9a-fA-F]{2}([0-9a-fA-F]{6})/.exec(link || ""); if (c) quality = COLOR_Q[c[1].toLowerCase()];
+  }
+  return { id: m ? +m[1] : null, name: m ? m[2] : (link || "?"), q: quality == null ? 1 : quality };
+}
+
+const RUN_GAP_SECONDS = 20 * 60; // sessions closer than this count as one run
+
+function sessionEnd(s) { return s.finish || s.lastSeen || s.start; }
+
+function buildRuns(sessions) {
+  const groups = [];
+  for (const s of sessions) {
+    const g = groups[groups.length - 1];
+    if (g && s.start - sessionEnd(g[g.length - 1]) < RUN_GAP_SECONDS) g.push(s);
+    else groups.push([s]);
+  }
+  return groups.map(mergeRun);
+}
+
+function mergeRun(ss) {
+  const a = ss[0], z = ss[ss.length - 1];
+  const sum = (k) => ss.reduce((t, s) => t + (+s[k] || 0), 0);
+  const mergeMaps = (k) => { const o = {}; for (const s of ss) for (const [n, v] of Object.entries(map(s[k]))) o[n] = (o[n] || 0) + v; return o; };
+  const cat = (k) => ss.flatMap((s) => list(s[k]));
+  return {
+    sessions: ss, start: a.start, finish: sessionEnd(z),
+    playSeconds: ss.reduce((t, s) => t + Math.max(0, sessionEnd(s) - s.start), 0),
+    startLevel: a.startLevel, startXP: a.startXP, startXPMax: a.startXPMax,
+    endLevel: z.endLevel, endXP: z.endXP, endXPMax: z.endXPMax,
+    startMoney: a.startMoney || 0, endMoney: z.endMoney || 0,
+    startRested: a.startRested || 0, endRested: z.endRested || 0,
+    startIlvl: a.startIlvl, endIlvl: z.endIlvl,
+    xpGained: sum("xpGained"), xpFromKills: sum("xpFromKills"), xpFromQuests: sum("xpFromQuests"),
+    moneyFromQuests: sum("moneyFromQuests"), moneyLooted: sum("moneyLooted"),
+    kills: sum("kills"), deaths: sum("deaths"), reloads: sum("reloads"),
+    mobs: mergeMaps("mobs"), zones: mergeMaps("zones"), rep: mergeMaps("rep"),
+    quests: cat("quests"), loot: cat("loot"), levels: cat("levels"), gearChanges: cat("gearChanges"), events: cat("events"),
+    profStart: map(a.profStart), profEnd: map(z.profEnd),
+    gearStart: slotMap(a.gearStart),
+    crashed: ss.some((s) => s.crashed), open: !z.finish,
+  };
+}
+
+const lvlFrac = (lvl, xp, max) => (lvl || 0) + (max ? (xp || 0) / max : 0);
+
+// ---------------------------------------------------------------- formatting
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtInt = (v) => Math.round(v || 0).toLocaleString("en-US");
+const D = (t) => new Date(t * 1000);
+const fmtDay = (t) => D(t).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const fmtTime = (t) => D(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60;
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+function fmtMoney(c, signed, compact) {
+  c = Math.round(c || 0);
+  const neg = c < 0; c = Math.abs(c);
+  const g = Math.floor(c / 10000), s = Math.floor(c / 100) % 100, cp = c % 100;
+  const parts = [];
+  if (g) parts.push(`${fmtInt(g)}<span class="coin-g">g</span>`);
+  if (s || (g && !compact)) parts.push(`${s}<span class="coin-s">s</span>`);
+  if (cp || !parts.length) if (!(compact && g)) parts.push(`${cp}<span class="coin-c">c</span>`);
+  const sign = neg ? "−" : signed && c > 0 ? "+" : "";
+  return `<span class="num${neg ? " neg" : ""}">${sign}${parts.join(" ")}</span>`;
+}
+const itemHtml = (link, q, n) => {
+  const it = parseItem(link, q);
+  return `<span class="item q${it.q}" title="item ${it.id ?? ""}">[${esc(it.name)}]</span>${n > 1 ? ` <span class="num" style="color:var(--text-secondary)">×${n}</span>` : ""}`;
+};
+
+// ---------------------------------------------------------------- state & loading
+const state = { files: [], characters: {}, charKey: null, runIndex: null };
+const $ = (id) => document.getElementById(id);
+
+function loadTexts(files) {
+  const chars = {};
+  const errors = [];
+  for (const f of files) {
+    try {
+      const db = parseSavedVariables(f.text).ForeverRunLogDB;
+      if (!db) throw new Error("no ForeverRunLogDB in this file");
+      for (const [key, c] of Object.entries(map(db.characters))) {
+        const sessions = list(c.sessions).filter((s) => s && s.start).sort((x, y) => x.start - y.start);
+        if (!sessions.length) continue;
+        chars[key] = { key, info: c, account: f.account, sessions, runs: buildRuns(sessions) };
+      }
+      if (db.lastError) console.warn("addon reported:", db.lastError);
+    } catch (e) {
+      errors.push(`${f.account || f.name || "file"}: ${e.message}`);
+    }
+  }
+  state.characters = chars;
+  const keys = Object.keys(chars).sort((x, y) => lastStart(chars[y]) - lastStart(chars[x]));
+  if (!state.charKey || !chars[state.charKey]) state.charKey = keys[0] || null;
+  state.runIndex = null;
+  const sel = $("charSel");
+  sel.innerHTML = keys.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join("");
+  sel.hidden = keys.length < 2;
+  if (state.charKey) sel.value = state.charKey;
+  render(errors);
+}
+const lastStart = (c) => c.sessions[c.sessions.length - 1].start;
+
+function remember(files) {
+  try { localStorage.setItem("foreverRunLog.files", JSON.stringify(files)); } catch (e) { /* storage full or blocked */ }
+}
+
+$("file").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const files = [{ name: f.name, text: await f.text() }];
+  $("src").textContent = `${f.name} · opened ${new Date().toLocaleTimeString("en-GB")}`;
+  remember(files); state.files = files; loadTexts(files);
+});
+document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+document.addEventListener("drop", async (e) => {
+  e.preventDefault(); document.body.classList.remove("dragging");
+  const fl = [...e.dataTransfer.files];
+  if (!fl.length) return;
+  const files = await Promise.all(fl.map(async (f) => ({ name: f.name, text: await f.text() })));
+  $("src").textContent = `${fl.map((f) => f.name).join(", ")} · dropped ${new Date().toLocaleTimeString("en-GB")}`;
+  remember(files); state.files = files; loadTexts(files);
+});
+$("charSel").addEventListener("change", (e) => { state.charKey = e.target.value; state.runIndex = null; render(); });
+
+// ---------------------------------------------------------------- rendering
+function render(errors = []) {
+  const main = $("main");
+  const c = state.characters[state.charKey];
+  const errHtml = errors.map((e) => `<div class="err">Could not read ${esc(e)}</div>`).join("");
+  if (!c) {
+    main.innerHTML = errHtml + `
+      <div class="drop">
+        <h2>Drop your ForeverRunLog.lua here</h2>
+        <p>After you log out, WoW writes it to<br>
+        <code>World of Warcraft\\_forever_\\WTF\\Account\\&lt;ACCOUNT&gt;\\SavedVariables\\ForeverRunLog.lua</code></p>
+        <p>Or run <code>Watch-RunLog.bat</code> and this page opens by itself every time you log out.</p>
+      </div>`;
+    return;
+  }
+  const runs = c.runs;
+  if (state.runIndex == null || state.runIndex >= runs.length) state.runIndex = runs.length - 1;
+  const r = runs[state.runIndex];
+  const info = c.info;
+  const latest = state.runIndex === runs.length - 1;
+
+  main.innerHTML = errHtml + `
+    <div class="runbar">
+      <button id="prev" ${state.runIndex === 0 ? "disabled" : ""} aria-label="Previous run">‹</button>
+      <div>
+        <h2>${esc(info.name || c.key)} <span style="color:var(--text-secondary);font-weight:400;font-size:15px">${esc([info.race, info.class].filter(Boolean).join(" "))}</span></h2>
+        <div class="when">${latest ? "Latest run" : `Run ${state.runIndex + 1} of ${runs.length}`} · ${fmtDay(r.start)}, ${fmtTime(r.start)}–${fmtTime(r.finish)} · ${fmtDur(r.playSeconds)} played</div>
+      </div>
+      <button id="next" ${latest ? "disabled" : ""} aria-label="Next run">›</button>
+      <span class="spacer"></span>
+      ${r.sessions.length > 1 ? `<span class="tag">${r.sessions.length} logins merged</span>` : ""}
+      ${r.reloads ? `<span class="tag">${r.reloads} reload${r.reloads > 1 ? "s" : ""}</span>` : ""}
+      ${r.crashed ? `<span class="tag" title="The game closed without a normal logout; end time is the last save the addon saw.">ended without logout</span>` : ""}
+    </div>
+    ${levelBlock(r)}
+    ${tiles(r)}
+    <div class="grid">
+      ${questsCard(r)}
+      ${lootCard(r)}
+      ${gearCard(r)}
+      ${zonesCard(r)}
+      ${mobsCard(r)}
+      ${profRepCard(r)}
+      ${timelineCard(r)}
+    </div>
+    <div class="chart-card">
+      <h3>Level over time</h3>
+      <div class="sub">Every run so far, including levels gained mid-run</div>
+      <div id="chart"></div>
+    </div>
+    ${historyTable(c)}
+  `;
+  $("prev").onclick = () => { state.runIndex--; render(); };
+  $("next").onclick = () => { state.runIndex++; render(); };
+  document.querySelectorAll("tbody tr[data-i]").forEach((tr) => tr.addEventListener("click", () => {
+    state.runIndex = +tr.dataset.i; render(); window.scrollTo({ top: 0, behavior: "smooth" });
+  }));
+  drawChart(c);
+}
+
+function levelBlock(r) {
+  const from = lvlFrac(r.startLevel, r.startXP, r.startXPMax);
+  const to = lvlFrac(r.endLevel, r.endXP, r.endXPMax);
+  const levels = (r.endLevel || 0) - (r.startLevel || 0);
+  const pctEnd = r.endXPMax ? (r.endXP / r.endXPMax) * 100 : 0;
+  // bar shows the current level; if no level was gained, the grey part is where the run started
+  const before = levels === 0 && r.startXPMax ? (r.startXP / r.startXPMax) * 100 : 0;
+  const head = levels > 0
+    ? `Level ${r.startLevel} → ${r.endLevel}`
+    : `Level ${r.endLevel}`;
+  const sub = levels > 0
+    ? `+${levels} level${levels > 1 ? "s" : ""}, now ${pctEnd.toFixed(0)}% into ${r.endLevel}`
+    : `+${((to - from) * 100).toFixed(0)}% of a level (${(r.startXPMax ? r.startXP / r.startXPMax * 100 : 0).toFixed(0)}% → ${pctEnd.toFixed(0)}%)`;
+  const toGo = r.endXPMax ? r.endXPMax - r.endXP : 0;
+  return `<div class="level">
+    <div class="top"><span class="big num">${esc(head)}</span><span class="sub">${esc(sub)}</span></div>
+    <div class="xpbar" role="img" aria-label="${pctEnd.toFixed(0)} percent of level ${r.endLevel}">
+      <div class="before" style="width:${before}%"></div>
+      <div class="gain" style="left:${before}%;width:${Math.max(0, pctEnd - before)}%"></div>
+    </div>
+    <div class="xpbar-legend"><span>${fmtInt(r.endXP)} / ${fmtInt(r.endXPMax)} XP</span><span>${fmtInt(toGo)} XP to ${(r.endLevel || 0) + 1}${r.endRested ? ` · ${fmtInt(r.endRested)} rested` : ""}</span></div>
+  </div>`;
+}
+
+function tiles(r) {
+  const hours = Math.max(r.playSeconds, 60) / 3600;
+  const notable = r.loot.filter((l) => parseItem(l.link, l.q).q >= 2).length;
+  const net = r.endMoney - r.startMoney;
+  const other = Math.max(0, r.xpGained - r.xpFromKills - r.xpFromQuests);
+  const t = (label, value, note) => `<div class="tile"><div class="label">${label}</div><div class="value num">${value}</div>${note ? `<div class="note">${note}</div>` : ""}</div>`;
+  return `<div class="tiles">
+    ${t("XP gained", fmtInt(r.xpGained), `${fmtInt(r.xpGained / hours)} per hour`)}
+    ${t("Quests done", r.quests.length, `${fmtInt(r.xpFromQuests)} XP from quests`)}
+    ${t("Kills", fmtInt(r.kills), `${fmtInt(r.xpFromKills)} XP from kills${other ? ` · ${fmtInt(other)} other` : ""}`)}
+    ${t("Gold", fmtMoney(net, true, true), `${fmtMoney(r.moneyLooted)} looted · ${fmtMoney(r.moneyFromQuests)} quests`)}
+    ${t("Items", fmtInt(r.loot.reduce((a, l) => a + (l.n || 1), 0)), `${notable} uncommon or better`)}
+    ${t("Deaths", r.deaths, r.deaths ? "" : "clean run")}
+  </div>`;
+}
+
+const card = (title, body, cls = "") => `<section class="card ${cls}"><h3>${title}</h3>${body}</section>`;
+const empty = (text) => `<div class="empty">${text}</div>`;
+
+function questsCard(r) {
+  if (!r.quests.length) return card("Quests", empty("No quests turned in."));
+  const rows = r.quests.map((q) => `<li><span class="grow">${esc(q.title || "Quest #" + q.id)}</span>
+    <span class="side num">${q.xp ? fmtInt(q.xp) + " XP" : ""}</span>${q.money ? `<span class="side">${fmtMoney(q.money)}</span>` : ""}</li>`).join("");
+  return card(`Quests · ${r.quests.length}`, `<ul class="rows scroll">${rows}</ul>`);
+}
+
+function lootCard(r) {
+  if (!r.loot.length) return card("Loot", empty("Nothing looted."));
+  const byId = new Map();
+  const qCount = {};
+  for (const l of r.loot) {
+    const it = parseItem(l.link, l.q);
+    qCount[it.q] = (qCount[it.q] || 0) + (l.n || 1);
+    const key = it.id ?? it.name;
+    const cur = byId.get(key) || { link: l.link, q: it.q, n: 0 };
+    cur.n += l.n || 1;
+    byId.set(key, cur);
+  }
+  const items = [...byId.values()].sort((a, b) => b.q - a.q || b.n - a.n);
+  const notable = items.filter((i) => i.q >= 2);
+  const common = items.filter((i) => i.q < 2).slice(0, 8);
+  const sum = Object.keys(qCount).sort((a, b) => b - a).map((q) => `<span><span class="q${q}">●</span> ${qCount[q]} ${QUALITY_NAMES[q] || "q" + q}</span>`).join("");
+  const rows = [...notable, ...common].map((i) => `<li><span class="grow">${itemHtml(i.link, i.q, i.n)}</span></li>`).join("");
+  const more = items.length - notable.length - common.length;
+  return card("Loot", `<div class="qsum">${sum}</div><ul class="rows scroll">${rows}</ul>${more > 0 ? `<div class="empty" style="margin-top:6px">+${more} more common items</div>` : ""}`);
+}
+
+function gearCard(r) {
+  // net change per slot across the whole run
+  const net = {};
+  for (const g of r.gearChanges) {
+    if (!(g.slot in net)) net[g.slot] = { old: g.old, new: g.new };
+    else net[g.slot].new = g.new;
+  }
+  const none = '<span style="color:var(--text-muted)">empty</span>';
+  const rows = Object.entries(net).filter(([, v]) => v.old !== v.new).map(([slot, v]) => `<li style="display:block">
+    <div class="line" style="display:flex;gap:10px"><span class="side" style="width:72px;flex:none">${SLOTS[slot] || "Slot " + slot}</span>
+    <span class="grow">${v.new ? itemHtml(v.new) : none}</span></div>
+    <div class="grow" style="padding-left:82px;font-size:12px;color:var(--text-muted)">replaced ${v.old ? `<span style="opacity:.75">${itemHtml(v.old)}</span>` : none}</div></li>`).join("");
+  const ilvl = r.startIlvl && r.endIlvl && r.endIlvl !== r.startIlvl
+    ? `<div class="empty" style="margin-bottom:6px">Average item level ${r.startIlvl} → <b style="color:var(--text-primary)">${r.endIlvl}</b></div>` : "";
+  return card("Gear changes", ilvl + (rows ? `<ul class="rows">${rows}</ul>` : empty("No gear swapped.")));
+}
+
+function zonesCard(r) {
+  const z = Object.entries(r.zones).filter(([, s]) => s >= 30).sort((a, b) => b[1] - a[1]);
+  if (!z.length) return card("Zones", empty("No zone time recorded."));
+  const max = z[0][1];
+  const rows = z.map(([name, s]) => `<div class="zone-row"><div class="line"><span>${esc(name)}</span><span class="num" style="color:var(--text-secondary)">${fmtDur(s)}</span></div>
+    <div class="bar"><span style="width:${(s / max) * 100}%"></span></div></div>`).join("");
+  return card("Where you played", rows);
+}
+
+function mobsCard(r) {
+  const m = Object.entries(r.mobs).sort((a, b) => b[1] - a[1]);
+  if (!m.length) return card("Kills", empty("No XP kills seen."));
+  const rows = m.slice(0, 10).map(([name, n]) => `<li><span class="grow">${esc(name)}</span><span class="side num">${n}</span></li>`).join("");
+  const note = `<div class="empty" style="margin-top:6px;font-size:12px">Counted from XP messages, so grey mobs and kills inside dungeons may be missing.</div>`;
+  return card(`Top kills · ${fmtInt(r.kills)}`, `<ul class="rows">${rows}</ul>${note}`);
+}
+
+function profRepCard(r) {
+  const profs = Object.keys({ ...r.profStart, ...r.profEnd }).map((name) => {
+    const a = list(r.profStart[name]), b = list(r.profEnd[name]);
+    return { name, from: a[0] ?? b[0], to: b[0] ?? a[0], max: b[1] ?? a[1] };
+  }).sort((x, y) => (y.to - y.from) - (x.to - x.from));
+  const profRows = profs.map((p) => `<div class="zone-row"><div class="line"><span>${esc(p.name)}</span>
+    <span class="num" style="color:var(--text-secondary)">${p.to}/${p.max}${p.to > p.from ? ` <b style="color:var(--text-primary)">+${p.to - p.from}</b>` : ""}</span></div>
+    <div class="bar"><span style="width:${p.max ? (p.to / p.max) * 100 : 0}%"></span></div></div>`).join("");
+  const rep = Object.entries(r.rep).sort((a, b) => b[1] - a[1]);
+  const repRows = rep.map(([f, v]) => `<li><span class="grow">${esc(f)}</span><span class="side num ${v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${fmtInt(v)}</span></li>`).join("");
+  return card("Professions & reputation",
+    (profRows || empty("No professions found.")) +
+    `<h3 style="margin-top:16px">Reputation</h3>` + (repRows ? `<ul class="rows">${repRows}</ul>` : empty("No reputation changes.")));
+}
+
+function timelineCard(r) {
+  const ev = [...r.events].sort((a, b) => a.t - b.t);
+  if (!ev.length) return card("Timeline", empty("Nothing to show yet."));
+  const label = { level: "Level", quest: "Quest", death: "Died", loot: "Loot", gear: "Equipped", zone: "Zone" };
+  const what = (e) => {
+    switch (e.k) {
+      case "level": return `<b>Reached level ${e.level}</b>`;
+      case "quest": return esc(e.title || "Quest #" + e.id);
+      case "death": return `in ${esc(e.zone || "?")}`;
+      case "loot": return itemHtml(e.link, e.q, e.n);
+      case "gear": return `${SLOTS[e.slot] || ""}: ${itemHtml(e.link)}`;
+      case "zone": return esc(e.zone);
+      default: return esc(e.k);
+    }
+  };
+  const rows = ev.map((e) => `<li><span class="tl-time num">${fmtTime(e.t)}</span><span class="tl-kind" ${e.k === "death" ? 'style="color:var(--bad)"' : ""}>${label[e.k] || e.k}</span><span class="grow">${what(e)}</span></li>`).join("");
+  return card("Timeline", `<ul class="rows scroll">${rows}</ul>`, "");
+}
+
+function historyTable(c) {
+  const rows = c.runs.map((r, i) => {
+    const hours = Math.max(r.playSeconds, 60) / 3600;
+    const lv = lvlFrac(r.endLevel, r.endXP, r.endXPMax) - lvlFrac(r.startLevel, r.startXP, r.startXPMax);
+    return `<tr data-i="${i}" class="${i === state.runIndex ? "sel" : ""}">
+      <td>${fmtDay(r.start)} ${fmtTime(r.start)}</td>
+      <td class="num">${fmtDur(r.playSeconds)}</td>
+      <td class="num">${r.startLevel} → ${r.endLevel}</td>
+      <td class="num">+${lv.toFixed(2)}</td>
+      <td class="num">${fmtInt(r.xpGained)}</td>
+      <td class="num">${fmtInt(r.xpGained / hours)}</td>
+      <td class="num">${r.quests.length}</td>
+      <td class="num">${fmtInt(r.kills)}</td>
+      <td>${fmtMoney(r.endMoney - r.startMoney, true, true)}</td>
+      <td class="num">${r.deaths}</td></tr>`;
+  }).reverse().join("");
+  const total = c.runs.reduce((t, r) => t + r.playSeconds, 0);
+  return `<section class="card"><h3>All runs · ${c.runs.length} · ${fmtDur(total)} played</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Started</th><th>Played</th><th>Level</th><th>Levels</th><th>XP</th><th>XP / h</th><th>Quests</th><th>Kills</th><th>Gold</th><th>Deaths</th></tr></thead>
+      <tbody>${rows}</tbody></table></div></section>`;
+}
+
+// ---------------------------------------------------------------- chart: level over time (single series)
+function drawChart(c) {
+  const box = $("chart");
+  const pts = [];
+  for (const s of c.sessions) {
+    pts.push({ t: s.start, v: lvlFrac(s.startLevel, s.startXP, s.startXPMax), what: "logged in" });
+    for (const l of list(s.levels)) pts.push({ t: l.t, v: l.level, what: `reached level ${l.level}` });
+    pts.push({ t: sessionEnd(s), v: lvlFrac(s.endLevel, s.endXP, s.endXPMax), what: "logged out" });
+  }
+  pts.sort((a, b) => a.t - b.t);
+  if (pts.length < 2) { box.innerHTML = empty("Play a bit more to see a trend."); return; }
+
+  const W = box.clientWidth || 800, H = 260, m = { l: 36, r: 14, t: 10, b: 26 };
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  let vMin = Math.floor(Math.min(...pts.map((p) => p.v)));
+  let vMax = Math.ceil(Math.max(...pts.map((p) => p.v)));
+  if (vMax - vMin < 2) vMax = vMin + 2;
+  const x = (t) => m.l + ((t - t0) / Math.max(1, t1 - t0)) * (W - m.l - m.r);
+  const y = (v) => m.t + (1 - (v - vMin) / (vMax - vMin)) * (H - m.t - m.b);
+
+  const step = Math.max(1, Math.ceil((vMax - vMin) / 6));
+  let grid = "";
+  for (let v = vMin; v <= vMax; v += step) {
+    grid += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>
+             <text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  // date ticks: one per day that has play, thinned to fit
+  const days = [];
+  for (const p of pts) { const d = new Date(p.t * 1000); d.setHours(0, 0, 0, 0); const k = d.getTime() / 1000; if (!days.includes(k)) days.push(k); }
+  const every = Math.max(1, Math.ceil(days.length / Math.floor((W - m.l - m.r) / 80)));
+  const xt = days.filter((_, i) => i % every === 0).map((d) => {
+    const tx = Math.min(Math.max(x(Math.max(d, t0)), m.l + 20), W - m.r - 20);
+    return `<text x="${tx}" y="${H - 6}" text-anchor="middle">${esc(D(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" }))}</text>`;
+  }).join("");
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+  const lvlDots = pts.filter((p) => p.what.startsWith("reached")).map((p) =>
+    `<circle cx="${x(p.t)}" cy="${y(p.v)}" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`).join("");
+
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Character level over time">
+    <g class="axis">${grid}${xt}</g>
+    <path d="${path}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${lvlDots}
+    <line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="#555" stroke-width="1" visibility="hidden"/>
+    <circle id="xd" r="5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2" visibility="hidden"/>
+    <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" id="hit"/>
+  </svg>`;
+
+  const tip = document.createElement("div");
+  tip.className = "tip";
+  box.parentElement.appendChild(tip);
+  const svg = box.querySelector("svg"), xh = svg.querySelector("#xh"), xd = svg.querySelector("#xd");
+  const hide = () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); xd.setAttribute("visibility", "hidden"); };
+  svg.querySelector("#hit").addEventListener("mousemove", (e) => {
+    const rect = svg.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * W;
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(x(p.t) - mx) < Math.abs(x(best.t) - mx)) best = p;
+    const px = x(best.t), py = y(best.v);
+    xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("visibility", "visible");
+    xd.setAttribute("cx", px); xd.setAttribute("cy", py); xd.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b class="num">Level ${best.v.toFixed(2)}</b><br><span style="color:var(--text-secondary)">${fmtDay(best.t)} ${fmtTime(best.t)} · ${esc(best.what)}</span>`;
+    tip.style.display = "block";
+    const card = box.parentElement.getBoundingClientRect();
+    const sx = rect.left + (px / W) * rect.width - card.left;
+    const sy = rect.top + (py / H) * rect.height - card.top;
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.min(Math.max(sx - tw / 2, 8), card.width - tw - 8) + "px";
+    tip.style.top = (sy - tip.offsetHeight - 12) + "px";
+  });
+  svg.querySelector("#hit").addEventListener("mouseleave", hide);
+}
+
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { const c = state.characters[state.charKey]; if (c && $("chart")) drawChart(c); }, 150); });
+
+// ---------------------------------------------------------------- start
+(function start() {
+  if (Array.isArray(window.RUNLOG_FILES) && window.RUNLOG_FILES.length) {
+    state.files = window.RUNLOG_FILES;
+    const when = window.RUNLOG_BUILT ? ` · built ${new Date(window.RUNLOG_BUILT).toLocaleString("en-GB")}` : "";
+    $("src").textContent = `${state.files.map((f) => f.account).join(", ")}${when}`;
+  } else {
+    try { state.files = JSON.parse(localStorage.getItem("foreverRunLog.files") || "[]"); } catch (e) { state.files = []; }
+    if (state.files.length) $("src").textContent = `${state.files.map((f) => f.name).join(", ")} · last opened file`;
+  }
+  loadTexts(state.files);
+})();
+</script>
+</body>
+</html>
