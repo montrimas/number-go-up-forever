@@ -1,50 +1,44 @@
 # Forever Run Log
 
-A WoW: Forever addon that records what you get done each time you play. When you log out, it shows a local HTML page with your XP, levels, quests, kills, loot, gold, gear, reputation and professions for that run, plus your history across all runs.
+WoW: Forever addon that tracks what you get done each time you play, and shows it in a window in game.
 
-![report](docs/report.png)
-
-*(Screenshot uses made-up sample data from `tests/simulate.py`.)*
+It tracks XP, level, gold, gear changes, kills, profession skill-ups, duels, quests and deaths per run, and keeps the full history so you can see progress over time.
 
 ## Install
 
-1. Copy the `ForeverRunLog` folder to
-   `World of Warcraft\_forever_\Interface\AddOns\`
-2. Log in and play. `/runlog` prints a quick summary of the current run in chat.
-3. Log out.
+Copy the `ForeverRunLog` folder to `World of Warcraft\_forever_\Interface\AddOns\`.
 
-## See the report
+## Use
 
-Pick one:
+- `/runlog` or the minimap button opens the window. It's also in the addons menu next to the minimap.
+- **This run**: live numbers for the run you're in.
+- **History**: every run, newest first. Click one to see its details.
+- **Progress**: totals since you started, plus XP per run as bars. Click a bar to open that run.
 
-- **Automatic:** double-click `report\Watch-RunLog.bat` before you play and leave it running. The report opens in your browser every time you log out.
-- **Once:** double-click `report\Open-Report.bat` after you log out.
-- **No scripts:** open `report\report.html` and drag in
-  `World of Warcraft\_forever_\WTF\Account\<ACCOUNT>\SavedVariables\ForeverRunLog.lua`.
+Other commands:
 
-If WoW isn't installed in a standard folder, run it like this:
-`Watch-RunLog.bat -WowPath "D:\Games\World of Warcraft"`
+- `/runlog new` starts a fresh run without logging out.
+- `/runlog minimap` hides or shows the minimap button.
 
-The generated report goes to `%LOCALAPPDATA%\ForeverRunLog\report.html`.
+## What counts as a run
 
-## How it works
+A run starts when you log in. If you log back in within 20 minutes it continues the same run, and a `/reload` never starts a new one.
 
-- WoW only lets addons write files when you log out or `/reload`, so the addon keeps everything in memory and the report updates after logout.
-- If you log back in within 20 minutes, both logins count as one run. A `/reload` never starts a new run.
-- If the game crashes, any data since the last logout or `/reload` is lost. The run still shows up, ending at the last point the addon saved.
+The data lives in the addon's SavedVariables (`WTF\Account\<ACCOUNT>\SavedVariables\ForeverRunLog.lua`). WoW writes that file on logout or `/reload`, so if the game crashes, the last bit since then is lost.
 
-## WoW: Forever notes
+## Limits on Forever
 
-- Forever runs on the modern client (interface `16001`), not the Classic client, so Classic-era addons won't load. This addon targets the modern API.
-- The combat log is closed to addons, so kills are counted from the "X dies, you gain N experience" chat line. Grey mobs (no XP) aren't counted.
-- Inside dungeons, chat text can be hidden from addons ("secret values"), so kills and loot there may be missing. XP, gold, levels, quests, gear and professions come from regular game APIs and are always recorded.
-- I couldn't find a Blizzard Web API for Forever characters, so all data comes from inside the game.
+Forever runs on the modern client (interface `16001`), so it has the modern addon restrictions:
 
-## Development
+- The combat log is closed to addons, so kills come from the "X dies, you gain N experience" message. Grey mobs (no XP) don't count.
+- Inside dungeons, chat messages can be hidden from addons, so kills there may be missing. XP, gold, level, gear and professions don't depend on chat and are always right.
+- Duels are read from the "X has defeated Y in a duel" message, so they only count when you're one of the two players.
+
+## Tests
 
 ```
 pip install lupa
 python tests/simulate.py
 ```
 
-This runs the addon against a fake WoW API (`tests/mock_wow.lua`) over a few sessions, checks the numbers, and writes sample data to `tests/out/ForeverRunLog.lua`. Drop that file on `report.html` to see the report.
+This runs the addon against a fake WoW API (`tests/mock_wow.lua`) over a few sessions: logins, a `/reload`, a crash, kills hidden inside a dungeon, and duels. It checks the numbers, then opens the window and prints what each tab shows.
