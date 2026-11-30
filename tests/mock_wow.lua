@@ -8,7 +8,6 @@ STATE = {
   questTitles = {}, secretChat = false,
 }
 
-local frames = {}
 local tickers = {}
 
 function time() return STATE.now end
@@ -38,7 +37,10 @@ function GetMoneyString(c) return tostring(c) .. "c" end
 
 C_QuestLog = { GetTitleForQuestID = function(id) return STATE.questTitles[id] end }
 C_Item = { GetItemQualityByID = function() return nil end } -- force link parsing
-C_Timer = { NewTicker = function(_, fn) tickers[#tickers + 1] = fn end }
+C_Timer = {
+  NewTicker = function(_, fn) tickers[#tickers + 1] = fn end,
+  After = function(_, fn) fn() end,
+}
 
 COMBATLOG_XPGAIN_FIRSTPERSON = "%s dies, you gain %d experience."
 COMBATLOG_XPGAIN_EXHAUSTION1 = "%s dies, you gain %d experience. (%s exp %s bonus)"
@@ -54,24 +56,107 @@ GOLD_AMOUNT = "%d Gold"
 SILVER_AMOUNT = "%d Silver"
 COPPER_AMOUNT = "%d Copper"
 
-SlashCmdList = {}
+DUEL_WINNER_KNOCKOUT = "%1$s has defeated %2$s in a duel"
+DUEL_WINNER_RETREAT = "%2$s has fled from %1$s in a duel"
 
-function CreateFrame()
-  local f = { events = {} }
-  function f:RegisterEvent(e) self.events[e] = true end
-  function f:SetScript(_, fn) self.handler = fn end
-  frames[#frames + 1] = f
-  return f
+SlashCmdList = {}
+UISpecialFrames = {}
+tinsert = table.insert
+function date(fmt, t) return os.date(fmt, t) end
+function GetCursorPosition() return 0, 0 end
+function Mixin(o, ...) for _, m in ipairs({ ... }) do for k, v in pairs(m) do o[k] = v end end return o end
+BackdropTemplateMixin = {}
+
+-- Generic UI object: remembers what matters for tests (text, shown state,
+-- scripts, children) and accepts every other method as a no-op.
+local Object = {}
+local ALL = {}
+Object.__index = function(self, k)
+  local v = rawget(Object, k)
+  if v ~= nil then return v end
+  return function() end
 end
+local function new(kind, parent, name)
+  local o = setmetatable({ kind = kind, parent = parent, shown = true, children = {}, scripts = {}, events = {}, w = 0, h = 0, enabled = true }, Object)
+  if parent then table.insert(parent.children, o) end
+  if name then _G[name] = o end
+  ALL[#ALL + 1] = o
+  return o
+end
+function Object:SetText(t) self.text = t ~= nil and tostring(t) or nil end
+function Object:GetText() return self.text end
+function Object:Show() self.shown = true end
+function Object:Hide() self.shown = false end
+function Object:SetShown(v) self.shown = not not v end
+function Object:IsShown() return self.shown end
+function Object:IsVisible()
+  local o = self
+  while o do if not o.shown then return false end o = rawget(o, "parent") end
+  return true
+end
+function Object:SetScript(k, fn) self.scripts[k] = fn end
+function Object:GetScript(k) return self.scripts[k] end
+function Object:RegisterEvent(e) self.events[e] = true end
+function Object:SetSize(w, h) self.w, self.h = w, h end
+function Object:SetWidth(w) self.w = w end
+function Object:SetHeight(h) self.h = h end
+function Object:GetWidth() return self.w end
+function Object:GetHeight() return self.h end
+function Object:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
+function Object:GetCenter() return 0, 0 end
+function Object:GetEffectiveScale() return 1 end
+function Object:Enable() self.enabled = true end
+function Object:Disable() self.enabled = false end
+function Object:IsEnabled() return self.enabled end
+function Object:CreateFontString() return new("FontString", self) end
+function Object:CreateTexture() return new("Texture", self) end
+function Object:GetFont() return "Fonts\\FRIZQT__.TTF", 14, "" end
+
+function CreateFrame(kind, name, parent) return new(kind, parent, name) end
+function CreateFont(name) local f = new("Font", nil, name); return f end
+UIParent = new("Frame")
+Minimap = new("Frame"); Minimap.w = 140
+GameTooltip = new("GameTooltip")
+GameFontHighlightLarge = new("Font")
 
 function Fire(event, ...)
-  for _, f in ipairs(frames) do
-    if f.events[event] and f.handler then f.handler(f, event, ...) end
+  for _, f in ipairs(ALL) do
+    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
   end
+end
+
+-- click the first visible button whose label is `label`
+function Click(label)
+  for _, o in ipairs(ALL) do
+    local l = rawget(o, "label")
+    if o.kind == "Button" and l and l.text == label and o:IsVisible() then
+      return o.scripts.OnClick(o)
+    end
+  end
+  error("no button " .. label)
+end
+
+-- text of everything visible inside `root`, in creation order, one line per widget
+function Dump(root)
+  local out = {}
+  local function walk(o)
+    if not o.shown then return end
+    if o.kind == "FontString" and o.text and o.text ~= "" then
+      local t = o.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cnIQ%d:", ""):gsub("|r", "")
+        :gsub("|H.-|h(.-)|h", "%1"):gsub("|T[^|]-GoldIcon[^|]-|t", "g"):gsub("|T[^|]-SilverIcon[^|]-|t", "s"):gsub("|T[^|]-CopperIcon[^|]-|t", "c")
+      out[#out + 1] = t
+    end
+    for _, c in ipairs(o.children) do walk(c) end
+  end
+  walk(root)
+  return table.concat(out, " | ")
 end
 
 function Tick()
   for _, fn in ipairs(tickers) do fn() end
+  for _, o in ipairs(ALL) do
+    if o.scripts.OnUpdate and o:IsVisible() then o.scripts.OnUpdate(o, 1) end
+  end
 end
 
 function Secret(v) return { __secret = true, v = v } end

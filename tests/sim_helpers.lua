@@ -114,3 +114,21 @@ function Item(id, q, name, modern)
   local colors = { [0] = "ff9d9d9d", "ffffffff", "ff1eff00", "ff0070dd", "ffa335ee" }
   return string.format("|c%s|Hitem:%d::::::::42:::::::::|h[%s]|h|r", colors[q], id, name)
 end
+
+function Duel(opponent, won, fled)
+  local me = STATE.name
+  local msg
+  if fled then
+    -- loser fled: "%2$s has fled from %1$s in a duel"
+    msg = won and string.format("%s has fled from %s in a duel", opponent, me)
+              or string.format("%s has fled from %s in a duel", me, opponent)
+  else
+    msg = won and string.format("%s has defeated %s in a duel", me, opponent)
+              or string.format("%s has defeated %s in a duel", opponent, me)
+  end
+  Fire("CHAT_MSG_SYSTEM", msg)
+end
+
+function OtherDuel(a, b)
+  Fire("CHAT_MSG_SYSTEM", string.format("%s has defeated %s in a duel", a, b))
+end
