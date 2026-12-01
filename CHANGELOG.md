@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed auction sales from the mailbox: when you collected several sales, only one was counted as an auction sale and the rest showed as plain mail. Now every sale counts, whether you click each mail, use Open All, or another addon collects them.
+
 ## 1.0.0
 
 First release on CurseForge. Forever Run Log is now **Number Go Up**.

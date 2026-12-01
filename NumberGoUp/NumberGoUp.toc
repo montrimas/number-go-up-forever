@@ -2,7 +2,7 @@
 ## Title: Number Go Up
 ## Notes: Logs every play session (XP, gold, kills, dungeons, PvP, gear, professions), shows how your numbers go up, and shares progress with friends. /ngu
 ## Author: Gedas
-## Version: 1.0.0
+## Version: 1.0.1
 ## SavedVariables: NumberGoUpDB
 ## IconTexture: Interface\Icons\INV_Scroll_03
 ## AddonCompartmentFunc: NumberGoUp_OnAddonCompartmentClick

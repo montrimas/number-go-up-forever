@@ -288,6 +288,10 @@ function GetInboxHeaderInfo(i)
   local m = STATE.inbox[i]
   if m then return nil, nil, m.sender, m.subject, m.money end
 end
+-- taking money only asks the server; the sim helpers play its answer
+TAKEN = {}
+function TakeInboxMoney(i) TAKEN[#TAKEN + 1] = i end
+function AutoLootMailItem(i) TAKEN[#TAKEN + 1] = i end
 function GetInboxInvoiceInfo(i)
   local m = STATE.inbox[i]
   if m and m.invoice then return m.invoice, m.item, "Buyer", m.money, m.money, 0, 0 end

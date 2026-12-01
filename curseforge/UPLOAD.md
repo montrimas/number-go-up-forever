@@ -38,7 +38,7 @@ Moderation rules this was checked against (support.curseforge.com, Moderation po
 2. Build: `python tools/build.py` makes `dist/NumberGoUp-<version>.zip`. The zip has a single `NumberGoUp/` folder with the .toc and .lua files, nothing else.
 3. On the project, Files > Upload file:
    - File: the zip
-   - Display name: `Number Go Up 1.0.0` (or leave it as the file name)
+   - Display name: `Number Go Up <version>` (or leave it as the file name)
    - Release type: Release
    - Game version: **Forever** (1.60.1). Don't tick Retail or Classic: the addon is built for Forever's API.
    - Changelog: that version's section from `CHANGELOG.md`
