@@ -3,6 +3,7 @@
 ## 1.0.1
 
 - Fixed auction sales from the mailbox: when you collected several sales, only one was counted as an auction sale and the rest showed as plain mail. Now every sale counts, whether you click each mail, use Open All, or another addon collects them.
+- Fixed Gathered on the Economy page counting trade goods you bought (auction house, mail, vendors) or got from quests. It now only counts what you loot yourself.
 
 ## 1.0.0
 

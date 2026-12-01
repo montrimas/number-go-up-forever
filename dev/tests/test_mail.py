@@ -32,5 +32,35 @@ def main():
         print(f"ok - mail ({mode}): 4 auction sales, 1 gift")
 
 
+LEATHER = "|cffffffff|Hitem:4304::::::::44:::::::|h[Thick Leather]|h|r"
+
+
+def gathered_test():
+    lua, ns = T.client(None, None, "Balys", 1796200000, "OLD_LOADED = false")
+    lua.execute(f"""
+      STATE.itemClass = {{ [4304] = 7 }}
+      -- skinned 4: counts
+      Loot("{LEATHER}", 4)
+      -- bought on the AH, taken from the mailbox
+      Fire("MAIL_SHOW")
+      Receive("{LEATHER}")
+      Fire("CHAT_MSG_LOOT", "You receive item: {LEATHER}x20.")
+      Fire("CHAT_MSG_LOOT", "You receive loot: {LEATHER}x5.")
+      Fire("MAIL_CLOSED")
+      -- bought from a vendor
+      Fire("MERCHANT_SHOW"); Receive("{LEATHER}"); Fire("MERCHANT_CLOSED")
+      Wait(10)
+      -- a quest reward
+      Receive("{LEATHER}")
+      -- skinned 2 more
+      Loot("{LEATHER}", 2)
+    """)
+    s = ns.GetSession()
+    got = {k: g.n for k, g in (s.gathered or {}).items()}
+    assert got == {4304: 6}, got
+    print("ok - gathered counts only looted goods, not mail / AH / vendor / quest items")
+
+
 if __name__ == "__main__":
+    gathered_test()
     main()

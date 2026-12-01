@@ -276,8 +276,10 @@ end
 -- gathered trade goods
 ---------------------------------------------------------------------------
 
+-- only "You receive loot:" (mobs, skinning, herbs, ore, fishing). "You receive
+-- item:" is mail, the auction house, vendors and quest rewards: not gathered.
 local LOOT = {}
-for _, name in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF" }) do
+for _, name in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF" }) do
   local fmt = _G[name]
   if type(fmt) == "string" then
     -- escape magic characters, then turn %s / %d into captures
@@ -301,6 +303,10 @@ end
 local function onLoot(msg)
   local s = session()
   if not s or type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
+  -- items from the mailbox, AH, a vendor or a trade were bought or sent, not gathered
+  for _, k in ipairs({ "mail", "auction", "merchant", "trade" }) do
+    if active(k) then return end
+  end
   local link, count
   for _, p in ipairs(LOOT) do
     link, count = msg:match(p)
