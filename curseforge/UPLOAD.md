@@ -11,7 +11,7 @@ Everything CurseForge asks for, and where it is in this repo.
 | Name | Number Go Up |
 | Summary | `curseforge/summary.txt` (max 255 characters, not a copy of the description) |
 | Description | `curseforge/description.md` (paste into the editor; it takes Markdown) |
-| Avatar | `curseforge/logo.png` (400 x 400 PNG, made by `tools/make_logo.py`) |
+| Avatar | `curseforge/logo.png` (400 x 400 PNG) |
 | Main category | Leveling |
 | Other categories | PvP, Dungeons & Raids, Auction & Economy |
 | License | MIT (`LICENSE`) |
@@ -22,7 +22,7 @@ Moderation rules this was checked against (support.curseforge.com, Moderation po
 - Name is English, with no game name, class name or version number in it.
 - Summary is short and different from the description.
 - Description says what the addon does and how to use it. No download links in it.
-- Avatar is 400 x 400, not one solid colour, original (drawn by our script), not WebP.
+- Avatar is 400 x 400, not one solid colour, not WebP, and not using anyone else's art. If it was made with an AI image tool, check the current CurseForge policy on AI images first.
 - Every file upload has a changelog.
 - No copyrighted content: no Blizzard art or sounds are shipped. The addon only uses the game's built-in icons and sounds by ID.
 - Data sharing with friends is explained in the description.
