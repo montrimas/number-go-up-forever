@@ -1092,6 +1092,8 @@ function H.ADDON_LOADED(name)
         "Forever Run Log is turned off from your next login; you can delete its ForeverRunLog folder in Interface\\AddOns.")
     end)
   end
+  NumberGoUpDB.debug = NumberGoUpDB.debug or {}
+  NumberGoUpDB.debug.badEvents = (ns.BadEvents and #ns.BadEvents > 0) and ns.BadEvents or nil
   if ns.OnLoaded then ns.OnLoaded() end
 end
 
@@ -1212,10 +1214,11 @@ local function findUnit(name)
 end
 
 -- one entry in the fight log
-local function logFight(kind, name, unit, extra)
+local function logFight(kind, name, unit, extra, info)
   local s = session
   s.fights = s.fights or {}
-  local f = unitInfo(unit)
+  local f = unit and unitInfo(unit) or {}
+  if not unit and info then for k, v in pairs(info) do f[k] = v end end
   f.t, f.kind, f.name = now(), kind, name
   f.zone, f.myLevel = readZone(), safe(UnitLevel, "player")
   local _, inst = safe(IsInInstance)
@@ -1244,12 +1247,15 @@ local function isRevenge(name)
 end
 
 local recentKill = {}
-local function countPvpKill(name, honorable)
+local function countPvpKill(name, honorable, info, guessed)
   if not session or not name then return end
-  name = ns.NormalizeName(name)
-  local k = firstOf(name):lower()
-  if recentKill[k] and now() - recentKill[k] < 30 then return end
-  recentKill[k] = now()
+  local unknown = name == "?"
+  if not unknown then
+    name = ns.NormalizeName(name)
+    local k = firstOf(name):lower()
+    if recentKill[k] and now() - recentKill[k] < 30 then return end
+    recentKill[k] = now()
+  end
   if honorable == nil then -- seen via target: honorable if the counter moved past what we've named
     local hk = readHK()
     honorable = hk and session.hkStart and (hk - session.hkStart) > (session.honorNamed or 0) or false
@@ -1258,23 +1264,132 @@ local function countPvpKill(name, honorable)
   else session.greyKills = (session.greyKills or 0) + 1 end
   session.pvpKills = (session.pvpKills or 0) + 1
   session.victims = session.victims or {}
-  inc(session.victims, name)
-  logFight("kill", name, findUnit(name), { honorable = honorable or nil, revenge = isRevenge(name) or nil })
+  if not unknown then inc(session.victims, name) end
+  local unit = not unknown and findUnit(name) or nil
+  logFight("kill", name, unit, {
+    honorable = honorable or nil, revenge = (not unknown and isRevenge(name)) or nil, guessed = guessed or nil,
+  }, info)
   changed()
 end
 
+---------------------------------------------------------------------------
+-- enemy players seen lately (target, mouseover, nameplates), so a kill the
+-- honor counter shows but chat didn't name can still get a name
+---------------------------------------------------------------------------
+
+local seenEnemies = {} -- lower first name -> { name, info, t, dead }
+
+local function noteEnemy(unit)
+  if not isEnemyPlayer(unit) then return end
+  local name = ns.FullName(unit)
+  if type(name) ~= "string" or isSecret(name) or name == "" then return end
+  local k = firstOf(name):lower()
+  local e = seenEnemies[k] or {}
+  e.name, e.info, e.t = name, unitInfo(unit), now()
+  local dead = safe(UnitIsDeadOrGhost, unit)
+  if dead == true then e.dead = now() end
+  seenEnemies[k] = e
+end
+
+-- who an unnamed honorable kill most likely was: an enemy that just died,
+-- else the one you were fighting most recently
+local function pickVictim()
+  local best, bestScore
+  for k, e in pairs(seenEnemies) do
+    local age = now() - e.t
+    if age > 120 then
+      seenEnemies[k] = nil
+    elseif not (recentKill[k] and now() - recentKill[k] < 30) then
+      local score = (e.dead and now() - e.dead <= 20) and (1000 - age) or (age <= 30 and (500 - age) or nil)
+      if score and (not bestScore or score > bestScore) then best, bestScore = e, score end
+    end
+  end
+  return best
+end
+
+-- the honor counter went up more than chat told us: count the rest
+local function checkKills()
+  if not session or not session.hkStart then return end
+  local hk = readHK()
+  if not hk or hk < session.hkStart then return end
+  session.hkKills = hk - session.hkStart
+  local missing = session.hkKills - (session.honorNamed or 0)
+  for _ = 1, math.min(missing, 10) do
+    local e = pickVictim()
+    if e then
+      countPvpKill(e.name, true, e.info, true)
+    else
+      countPvpKill("?", true, nil, true)
+    end
+  end
+end
+ns.CheckKills = checkKills
+
+local function checkSoon() if C_Timer and C_Timer.After then C_Timer.After(1.5, checkKills) else checkKills() end end
+
+function H.PLAYER_TARGET_CHANGED() noteEnemy("target") end
+function H.UPDATE_MOUSEOVER_UNIT() noteEnemy("mouseover") end
+function H.NAME_PLATE_UNIT_ADDED(unit) if type(unit) == "string" and not isSecret(unit) then noteEnemy(unit) end end
+function H.NAME_PLATE_UNIT_REMOVED(unit) if type(unit) == "string" and not isSecret(unit) then noteEnemy(unit) end end
+function H.UNIT_HEALTH(unit)
+  if unit ~= "target" and unit ~= "focus" and not (type(unit) == "string" and unit:find("^nameplate")) then return end
+  if safe(UnitIsDeadOrGhost, unit) == true then noteEnemy(unit) end
+end
+
+-- what the honor chat line looked like, for when it doesn't match
+local function noteHonorLine(kind, msg)
+  if not NumberGoUpDB then return end
+  NumberGoUpDB.debug = NumberGoUpDB.debug or {}
+  local d = NumberGoUpDB.debug
+  d.honor = d.honor or {}
+  d.honor[kind] = (d.honor[kind] or 0) + 1
+  if kind == "unmatched" and type(msg) == "string" then
+    d.honor.lines = d.honor.lines or {}
+    table.insert(d.honor.lines, 1, msg:sub(1, 200))
+    d.honor.lines[6] = nil
+  end
+end
+
 function H.CHAT_MSG_COMBAT_HONOR_GAIN(msg)
-  if not session or not msg or isSecret(msg) then return end
+  if not session or not msg then return end
+  if isSecret(msg) then noteHonorLine("secret"); checkSoon(); return end
   local args = matchAny(HONOR, msg)
-  if args and args[1] then countPvpKill(args[1], true) end
+  if not (args and args[1]) then noteHonorLine("unmatched", msg); checkSoon(); return end
+  noteHonorLine("matched")
+  local name = ns.NormalizeName(args[1])
+  -- the counter beat chat to it and we guessed: put the right name on that kill
+  local hk = readHK()
+  if hk and session.hkStart and (hk - session.hkStart) <= (session.honorNamed or 0) then
+    for i = #(session.fights or {}), 1, -1 do
+      local f = session.fights[i]
+      if now() - f.t > 30 then break end
+      if f.kind == "kill" and f.guessed then
+        if f.name ~= "?" and session.victims[f.name] then
+          session.victims[f.name] = session.victims[f.name] - 1
+          if session.victims[f.name] <= 0 then session.victims[f.name] = nil end
+        end
+        f.name, f.guessed = name, nil
+        inc(session.victims, name)
+        recentKill[firstOf(name):lower()] = now()
+        changed()
+        return
+      end
+    end
+  end
+  countPvpKill(name, true)
 end
 
 -- low-level players give no honor message; if the enemy player you were
 -- fighting is dead when combat ends, count it
 function H.PLAYER_REGEN_ENABLED()
-  if not session or not isEnemyPlayer("target") then return end
+  if not session then return end
+  checkSoon()
+  if not isEnemyPlayer("target") then return end
   if not safe(UnitIsDeadOrGhost, "target") then return end
-  countPvpKill(ns.FullName("target"))
+  C_Timer.After(2, function()
+    -- the counter didn't move (no honor): a low-level kill
+    if isEnemyPlayer("target") and safe(UnitIsDeadOrGhost, "target") then countPvpKill(ns.FullName("target")) end
+  end)
 end
 
 -- boss kills inside a dungeon
@@ -1293,6 +1408,7 @@ function H.PLAYER_PVP_KILLS_CHANGED()
   if not session then return end
   local hk = readHK()
   if hk and session.hkStart and hk >= session.hkStart then session.hkKills = hk - session.hkStart; changed() end
+  checkSoon()
 end
 
 local function learnFromChat(_, sender, _, _, _, _, _, _, _, _, _, guid) ns.LearnName(sender, guid) end
@@ -1367,7 +1483,11 @@ H.TRADE_SKILL_LIST_UPDATE = H.SKILL_LINES_CHANGED
 ---------------------------------------------------------------------------
 
 local frame = CreateFrame("Frame")
-for event in pairs(H) do pcall(frame.RegisterEvent, frame, event) end
+local badEvents = {}
+for event in pairs(H) do
+  if not pcall(frame.RegisterEvent, frame, event) then badEvents[#badEvents + 1] = event end
+end
+ns.BadEvents = badEvents
 frame:SetScript("OnEvent", function(_, event, ...)
   local ok, err = pcall(H[event], ...)
   if not ok and NumberGoUpDB then
@@ -1376,7 +1496,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(TICK_SECONDS, function() updateEnd() end)
+  C_Timer.NewTicker(TICK_SECONDS, function() updateEnd(); pcall(checkKills) end)
 end
 
 function ns.NewRun()

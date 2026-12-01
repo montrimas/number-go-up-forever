@@ -23,9 +23,16 @@ function IsInGroup() return STATE.inGroup == true end
 function IsInRaid() return false end
 function issecretvalue(v) return type(v) == "table" and v.__secret == true end
 
+-- target, or other units the test puts in STATE.units (nameplate1, mouseover...)
+local function T(unit)
+  if unit == "target" then return STATE.target end
+  return STATE.units and STATE.units[unit] or nil
+end
+UNIT_T = T
+
 function UnitName(unit)
   if unit == nil or unit == "player" then return STATE.name end
-  if unit == "target" then return STATE.target and STATE.target.name or nil end
+  if T(unit) then return T(unit).name end
   local i = tonumber((unit or ""):match("^party(%d)$") or (unit or ""):match("^raid(%d+)$"))
   return i and STATE.party and STATE.party[i] or nil
 end
@@ -61,16 +68,16 @@ function GetGuildRosterInfo(i)
 end
 C_GuildInfo = { GuildRoster = function() end }
 function GetRealmName() return STATE.realm end
-function UnitClass(u) local t = u == "target" and STATE.target if t then return t.class, t.class and t.class:upper() end return "Shaman", "SHAMAN" end
-function UnitRace(u) local t = u == "target" and STATE.target if t then return t.race end return "Troll" end
+function UnitClass(u) local t = UNIT_T(u) if t then return t.class, t.class and t.class:upper() end return "Shaman", "SHAMAN" end
+function UnitRace(u) local t = UNIT_T(u) if t then return t.race end return "Troll" end
 function UnitFactionGroup() return "Horde" end
-function UnitLevel(u) local t = u == "target" and STATE.target if t then return t.level end return STATE.level end
+function UnitLevel(u) local t = UNIT_T(u) if t then return t.level end return STATE.level end
 function UnitXP() return STATE.atLogout and 0 or STATE.xp end
 function UnitXPMax() return STATE.atLogout and 0 or STATE.xpMax end
 function GetXPExhaustion() return STATE.rested end
 function GetMoney() return STATE.atLogout and 0 or STATE.money end
 function GetRealZoneText() return STATE.zone end
-function GetGuildInfo(u) local t = u == "target" and STATE.target if t then return t.guild end return "Misguided" end
+function GetGuildInfo(u) local t = UNIT_T(u) if t then return t.guild end return "Misguided" end
 function GetAverageItemLevel() return STATE.ilvl or 38.4, STATE.ilvl or 38.4 end
 function GetInventoryItemLink(_, slot) return STATE.gear[slot] end
 function GetProfessions() return 1, 2 end
@@ -91,7 +98,6 @@ COMBATLOG_XPGAIN_FIRSTPERSON = "%s dies, you gain %d experience."
 COMBATLOG_HONORGAIN = "%s dies, honorable kill Rank: %s (Estimated Honor Points: %d)"
 function GetPVPLifetimeStats() return STATE.hk or 0, 0, 0 end
 -- STATE.target = { name =, enemy =, player =, dead = }
-local function T(unit) return unit == "target" and STATE.target or nil end
 function UnitExists(unit) if unit == "player" then return true end return T(unit) ~= nil end
 function UnitIsPlayer(unit) if unit == "player" then return true end local t = T(unit) return t and t.player or false end
 function UnitCanAttack(a, b) local t = T(b) return t and t.enemy or false end

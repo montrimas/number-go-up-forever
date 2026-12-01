@@ -2139,6 +2139,20 @@ function ns.OnFight(f)
   end
   local total = 0
   for _, r in ipairs(ns.GetRuns()) do total = total + r.pvpKills end
+  -- the game's lifetime honorable kills include ones from before the addon;
+  -- add the no-honor kills we logged (the game doesn't count those)
+  local lifetime = ns.LifetimeHK and ns.LifetimeHK()
+  local older = false
+  if type(lifetime) == "number" then
+    local grey, honorable = 0, 0
+    for _, x in ipairs(all) do
+      if x.kind == "kill" then
+        if x.honorable then honorable = honorable + 1 else grey = grey + 1 end
+      end
+    end
+    older = lifetime > honorable -- kills we never saw: "first Rogue" may not be true
+    total = math.max(total, lifetime + grey)
+  end
 
   local main
   if f.revenge then
@@ -2147,11 +2161,11 @@ function ns.OnFight(f)
     main = "Kill streak: " .. streak .. "!"
   elseif milestone(total) then
     main = ordinal(total) .. " player kill!"
-  elseif f.class and classN == 1 then
+  elseif f.class and classN == 1 and not older then
     main = "First " .. className(f.class) .. " killed!"
   elseif f.class and milestone(classN) then
     main = classN .. " " .. plural(className(f.class), classN) .. " killed"
-  elseif f.race and (raceN == 1 or milestone(raceN)) then
+  elseif f.race and ((raceN == 1 and not older) or milestone(raceN)) then
     main = raceN == 1 and ("First " .. f.race .. " killed!") or (raceN .. " " .. plural(f.race, raceN) .. " killed in total")
   elseif nameN >= 2 then
     main = who .. " killed again (" .. ordinal(nameN) .. " time)"

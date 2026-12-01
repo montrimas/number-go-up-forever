@@ -193,13 +193,15 @@ SlashCmdList.NUMBERGOUP("")
     assert s[3].crashed, "crashed session should be closed from lastSeen"
     assert s[3]["finish"] == s[3].lastSeen
     lv = s[5]
-    # named: 2 honorable + 1 no-honor; the honor counter also saw 1 hidden kill
-    assert lv.pvpKills == 4 and lv.honorNamed == 3 and lv.greyKills == 1 and lv.hkKills == 4, \
+    # named: 3 honorable + 1 no-honor; the honor counter also saw 1 hidden kill,
+    # which is logged too, as "?" (nobody seen)
+    assert lv.pvpKills == 5 and lv.honorNamed == 4 and lv.greyKills == 1 and lv.hkKills == 4, \
         (lv.pvpKills, lv.honorNamed, lv.greyKills, lv.hkKills)
     kinds = [(f.kind, f.name, f["class"], f.revenge) for f in lv.fights.values()]
     assert kinds == [("kill", "Elwynn Gankster", "ROGUE", None), ("death", "Elwynn Gankster", "ROGUE", None),
                      ("kill", "Elwynn Gankster", "ROGUE", True), ("kill", "Lowbie Pally", "PALADIN", None),
-                     ("kill", "Mage Guy", "MAGE", None), ("death", "Rogue Stabber", "ROGUE", None)], kinds
+                     ("kill", "Mage Guy", "MAGE", None), ("kill", "?", None, None),
+                     ("death", "Rogue Stabber", "ROGUE", None)], kinds
     assert dict(lv.victims.items()) == {"Elwynn Gankster": 2, "Lowbie Pally": 1, "Mage Guy": 1}, dict(lv.victims.items())
     assert lv.pvpDeaths == 2 and dict(lv.killers.items()) == {"Rogue Stabber": 1, "Elwynn Gankster": 1}
     zf = s[4]
@@ -359,7 +361,7 @@ SlashCmdList.NUMBERGOUP("")
     lg.Click("PvP")
     d = lg.Dump(lg.NumberGoUpFrame)
     print("\n[PvP]\n" + d)
-    for want in ["Player kills | 5", "Deaths | 2", "K/D | 2.5", "Best streak | 3", "Rogue | 2 | 2 | 1.0", "Paladin | 1 | all wins",
+    for want in ["Player kills | 5", "Deaths | 2", "K/D | 2.5", "Best streak | 4", "killed someone", "Rogue | 2 | 2 | 1.0", "Paladin | 1 | all wins",
                  "Mage | 1 | all wins", "Nemesis |", "Favourite victim | Elwynn Gankster  x2", "Rival | Elwynn Gankster  2-1",
                  "Revenge kills | 1", "Kills with friends | 1  most with Vincas Kudirka (1)", "Unnamed kills | 1",
                  "killed Elwynn Gankster 45 revenge", "died to Rogue Stabber 47"]:
@@ -369,7 +371,7 @@ SlashCmdList.NUMBERGOUP("")
     # kill toasts: the most interesting fact wins
     live.execute('HonorKill("Toast Guy", false, "Warlock", 46)')
     t = lg.Dump(lg.NumberGoUpToast)
-    assert "5th player kill! | Toast Guy  ·  46 Human Warlock" in t, t
+    assert "First Warlock killed! | Toast Guy  ·  46 Human Warlock" in t, t  # 6th kill: the hidden one counts now
     live.execute('Wait(40); HonorKill("Second Lock", false, "Warlock", 44)')
     t = lg.Dump(lg.NumberGoUpToast)
     assert "5 Humans killed in total" in t and "2 Warlocks so far" in t, t
@@ -380,16 +382,18 @@ SlashCmdList.NUMBERGOUP("")
     t = lg.Dump(lg.NumberGoUpToast)
     assert "Toast Guy killed again (3rd time)" in t, t
     live.execute('Wait(40); HonorKill("Gnomey", false, "Mage", 40); STATE.target = nil')
+    t = lg.Dump(lg.NumberGoUpToast)
+    assert "Kill streak: 5!" in t and "40 Human Mage" in t, t
     live.execute("""
       STATE.target = { name = "Gnomey2", enemy = true, player = true, dead = true, class = "Priest", level = 40, race = "Gnome" }
       Fire("PLAYER_REGEN_ENABLED")
     """)
     t = lg.Dump(lg.NumberGoUpToast)
-    assert "10th player kill!" in t and "40 Gnome Priest" in t, t
+    assert "First Priest killed!" in t and "40 Gnome Priest" in t, t
     live.execute('DieTo("Toast Guy", "Warlock", 46); Wait(40); DieTo("Toast Guy", "Warlock", 46)')
     assert "Toast Guy has killed you 2 times" in lg.Dump(lg.NumberGoUpToast)
     played = list(lg.SOUNDS_PLAYED.values())
-    assert played == [8192] * 11, played  # 10 kill messages + 1 "killed you" message, PvP warning (Horde)
+    assert played == [8192] * 12, played  # 11 kill messages (the hidden kill too) + 1 "killed you", PvP warning (Horde)
     live.execute('SlashCmdList.NUMBERGOUP("toasts")')
     assert lg.NumberGoUpDB.settings.noToasts
     live.execute('SlashCmdList.NUMBERGOUP("toasts")')

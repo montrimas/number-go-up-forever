@@ -155,6 +155,8 @@ Forever runs on the modern client (interface `16001`), so it has the modern addo
 pip install lupa
 python dev/tests/simulate.py
 python dev/tests/test_migration_profiles.py [path/to/ForeverRunLog.lua]
+python dev/tests/test_mail.py
+python dev/tests/test_pvp.py
 ```
 
 `simulate.py` runs the addon against a fake WoW API (`dev/tests/mock_wow.lua`) over a few sessions: logins, a `/reload`, a crash, kills hidden inside a dungeon, and duels. It checks the numbers, then opens the window and prints what each tab shows, the recap popup, and the lines `/ngu share` sends to chat. A second client (Justas) is started to check that two players' addons sync with each other.
