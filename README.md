@@ -1,6 +1,6 @@
-# Forever Run Log
+# Number Go Up
 
-WoW: Forever addon that tracks what you get done each time you play, and shows it in a window in game.
+(Formerly Forever Run Log.) WoW: Forever addon that tracks what you get done each time you play, and shows it in a window in game.
 
 It tracks XP, level, gold, gear changes, kills, profession skill-ups, duels, quests and deaths per run, and keeps the full history so you can see progress over time.
 
@@ -8,11 +8,30 @@ For a short overview of everything, see [FEATURES.md](FEATURES.md).
 
 ## Install
 
-Copy the `ForeverRunLog` folder to `World of Warcraft\_forever_\Interface\AddOns\`.
+Get it from CurseForge, or copy the `NumberGoUp` folder to `World of Warcraft\_forever_\Interface\AddOns\`.
+
+### Upgrading from Forever Run Log
+
+1. Install Number Go Up **next to** Forever Run Log. Don't delete the old `ForeverRunLog` folder yet: Number Go Up copies its data on the first login.
+2. Restart the game (a new addon folder needs a full restart, not `/reload`) and log in.
+3. Number Go Up copies your runs, friends and settings from every character and turns Forever Run Log off from the next login. Chat says when it's done.
+4. After that you can delete the `ForeverRunLog` folder (and its SavedVariables file if you want).
+
+The old data is copied, not moved, so nothing is lost if something goes wrong. Friends need the new addon too: Number Go Up syncs on a new channel, so it can't talk to Forever Run Log.
+
+## Repo layout
+
+| Path | What |
+| --- | --- |
+| `NumberGoUp/` | The addon. This is the only folder that goes into the CurseForge zip. |
+| `dev/tests/` | Simulator and tests (not shipped) |
+| `tools/build.py` | Builds `dist/NumberGoUp-<version>.zip` for CurseForge |
+| `curseforge/` | Project page text, logo and upload checklist |
+| `CHANGELOG.md` | Changes per version (paste into the CurseForge file changelog) |
 
 ## Use
 
-- `/runlog` or the minimap button opens the window. Pages are in the sidebar on the left. Drag the bottom-right corner to make the window bigger or smaller (right-click the corner to reset). It opens on the page you used last.
+- `/ngu` (or `/numbergoup`, or the old `/ngu`) or the minimap button opens the window. Pages are in the sidebar on the left. Drag the bottom-right corner to make the window bigger or smaller (right-click the corner to reset). It opens on the page you used last.
 - It's also in the addons menu next to the minimap.
 - **This run**: live numbers for the run you're in, with XP and gold per hour, roughly how long until your next level at this pace, and time spent in each zone. Click **Rename** next to the title to give the run a name; it shows in History and the recap too.
 - **History**: every run, newest first. A star marks runs that hold a personal best. Hover for the note, click to open.
@@ -20,12 +39,12 @@ Copy the `ForeverRunLog` folder to `World of Warcraft\_forever_\Interface\AddOns
 
 Other commands:
 
-- `/runlog recap` shows a summary of this run. `/runlog recap last` shows the previous one.
-- `/runlog share` posts a one-line summary to your party (or raid), or to guild if you're not in a group. Add `guild`, `party` or `say` to pick, or `last` for the previous run, like `/runlog share last guild`.
-- `/runlog name <text>` renames this run.
-- `/runlog merge` joins this run with the previous one, e.g. after an accidental New run. On the This run page, the **Merge with previous** button does the same for whichever run you're looking at.
-- `/runlog new` ends the current run, shows its recap and starts a fresh one.
-- `/runlog minimap` hides or shows the minimap button.
+- `/ngu recap` shows a summary of this run. `/ngu recap last` shows the previous one.
+- `/ngu share` posts a one-line summary to your party (or raid), or to guild if you're not in a group. Add `guild`, `party` or `say` to pick, or `last` for the previous run, like `/ngu share last guild`.
+- `/ngu name <text>` renames this run.
+- `/ngu merge` joins this run with the previous one, e.g. after an accidental New run. On the This run page, the **Merge with previous** button does the same for whichever run you're looking at.
+- `/ngu new` ends the current run, shows its recap and starts a fresh one.
+- `/ngu minimap` hides or shows the minimap button.
 
 The **Recap**, **Share** and **New run** buttons at the top of the window do the same as the commands. They act on the run you're looking at (New run asks you to click twice).
 
@@ -42,12 +61,23 @@ Class, level, race and guild are only known for players you had targeted (or saw
 
 ## Kill messages
 
-After each player kill a short message pops up on screen for a few seconds with the most interesting fact about it: "Revenge on ...!", "Kill streak: 5!", "100th player kill!", "First Paladin killed!", "10 Rogues killed", "25 Gnomes killed in total", "... killed again (3rd time)" or just "Player kill #37". A player who kills you more than once gets a red "... has killed you 3 times". Turn them off in Settings or with `/runlog toasts`.
+After each player kill a short message pops up on screen for a few seconds with the most interesting fact about it: "Revenge on ...!", "Kill streak: 5!", "100th player kill!", "First Paladin killed!", "10 Rogues killed", "25 Gnomes killed in total", "... killed again (3rd time)" or just "Player kill #37". A player who kills you more than once gets a red "... has killed you 3 times". Turn them off in Settings or with `/ngu toasts`.
+
+## Profiles
+
+Runs are always saved per character. A profile picks whose runs the window adds up. Choose it in Settings under **Show stats for**:
+
+- **This character** (default): only the character you're on.
+- **Whole account**: every character on the account added up. Runs list who played them, and Progress shows how many characters and your top level.
+- **Your own profiles**: click **New**, name it, and tick the characters it should add up (e.g. "Alts"). **Edit** renames it, changes its characters or deletes it. Deleting a profile never deletes runs.
+
+Each character remembers its own choice. Friends always see just the character you're on, whatever profile you view. The login summary, the minimap tooltip and the chat commands (`/ngu recap`, `share`, `name`, `merge`, `new`) also work on the character you're on.
 
 ## Settings
 
-The gear button next to the close button opens Settings (or `/runlog settings`):
+The gear button next to the close button opens Settings (or `/ngu settings`):
 
+- the stats profile (see above)
 - kill messages and death messages on or off, with a **Test message** button to preview one, and the sound these messages play: PvP warning (default), raid warning, PvP flag captured, or off
 - the last-run summary in chat when you log in
 - sharing with friends
@@ -74,7 +104,7 @@ Progress lists every level: how long it took, when you reached it, and which zon
 
 ## What's new
 
-When you open the window on a new version, a tip points at each new feature, and new tabs get a NEW label until you open them. `/runlog whatsnew` shows the tips again.
+When you open the window on a new version, a tip points at each new feature, and new tabs get a NEW label until you open them. `/ngu whatsnew` shows the tips again.
 
 ## PvP
 
@@ -92,12 +122,12 @@ Forever characters have a surname ("Balys Sruoga"), but the game gives addons on
 
 ## Friends
 
-The **Friends** tab shows the progress of friends who also use Forever Run Log. Click **+ Add friend** and pick someone from your friends list, guild or group, or type a name. Then click a friend to see their level, totals, recent runs, personal bests, and your time together.
+The **Friends** tab shows the progress of friends who also use Number Go Up. Click **+ Add friend** and pick someone from your friends list, guild or group, or type a name. Then click a friend to see their level, totals, recent runs, personal bests, and your time together.
 
 Your addons swap a small summary over hidden addon whispers whenever you're both online: level, totals, personal bests and the last 10 runs. Nothing shows in chat. If you track someone who's offline, the "No player named..." error is hidden.
 
-- `/runlog friends` opens the tab. `/runlog add <name>` and `/runlog remove <name>` work too.
-- `/runlog sharing` turns sharing your data off (or back on). With it off, friends see "not sharing".
+- `/ngu friends` opens the tab. `/ngu add <name>` and `/ngu remove <name>` work too.
+- `/ngu sharing` turns sharing your data off (or back on). With it off, friends see "not sharing".
 
 Both of you need the addon. Data only flows while you're both online, so a friend shows their last synced state ("synced 2h ago") until you're online together again.
 
@@ -109,7 +139,7 @@ Best XP/hour only counts runs of 30 minutes or more, so a quick 5-minute login d
 
 A run starts when you log in. If you log back in within 20 minutes it continues the same run, and a `/reload` never starts a new one.
 
-The data lives in the addon's SavedVariables (`WTF\Account\<ACCOUNT>\SavedVariables\ForeverRunLog.lua`). WoW writes that file on logout or `/reload`, so if the game crashes, the last bit since then is lost.
+The data lives in the addon's SavedVariables (`WTF\Account\<ACCOUNT>\SavedVariables\NumberGoUp.lua`). WoW writes that file on logout or `/reload`, so if the game crashes, the last bit since then is lost.
 
 ## Limits on Forever
 
@@ -123,7 +153,16 @@ Forever runs on the modern client (interface `16001`), so it has the modern addo
 
 ```
 pip install lupa
-python tests/simulate.py
+python dev/tests/simulate.py
+python dev/tests/test_migration_profiles.py [path/to/ForeverRunLog.lua]
 ```
 
-This runs the addon against a fake WoW API (`tests/mock_wow.lua`) over a few sessions: logins, a `/reload`, a crash, kills hidden inside a dungeon, and duels. It checks the numbers, then opens the window and prints what each tab shows, the recap popup, and the lines `/runlog share` sends to chat. A second client (Justas) is started to check that two players' addons sync with each other.
+`simulate.py` runs the addon against a fake WoW API (`dev/tests/mock_wow.lua`) over a few sessions: logins, a `/reload`, a crash, kills hidden inside a dungeon, and duels. It checks the numbers, then opens the window and prints what each tab shows, the recap popup, and the lines `/ngu share` sends to chat. A second client (Justas) is started to check that two players' addons sync with each other.
+
+`test_migration_profiles.py` loads a Forever Run Log save file (a made-up one, or a real one if you pass its path), starts Number Go Up next to it and checks everything is copied and the old addon gets turned off. Then it checks the stats profiles.
+
+## Releasing on CurseForge
+
+1. Bump `## Version` in `NumberGoUp/NumberGoUp.toc` and add the version to `CHANGELOG.md`.
+2. Run the tests, then `python tools/build.py`. It makes `dist/NumberGoUp-<version>.zip` with just the `NumberGoUp` folder inside.
+3. Upload that zip on CurseForge (game version: Forever), paste the version's changelog. See `curseforge/UPLOAD.md` for the first upload.

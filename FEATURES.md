@@ -1,6 +1,6 @@
-# Forever Run Log: what's in it
+# Number Go Up: what's in it
 
-A WoW Forever addon that logs every play session ("run") and shows it in an in-game window. Friends who run it share their progress with each other in the background. Open it with `/runlog`, the minimap button or the addons menu.
+A WoW Forever addon (formerly Forever Run Log) that logs every play session ("run") and shows it in an in-game window. Friends who run it share their progress with each other in the background. Open it with `/ngu`, the minimap button or the addons menu.
 
 This file is the short overview. [README.md](README.md) has the details and every command.
 
@@ -31,21 +31,31 @@ The header has Recap, Share and New run buttons, and a gear for **Settings**. Dr
 - **What's new:** tips point at new features after an update, and new pages show NEW.
 - **Full names:** Forever characters have surnames. The addon learns full names from guild, friends and chat, and uses them everywhere.
 
+## Profiles
+
+Runs are saved per character. In Settings, **Show stats for** picks what the window adds up: this character, the whole account, or your own profile with the characters you tick. Friends always see the character you're on.
+
+## Upgrading from Forever Run Log
+
+Install Number Go Up next to Forever Run Log and restart the game. On the first login it copies all runs, friends and settings, and turns Forever Run Log off from the next login. Then the old folder can go.
+
 ## Settings
 
-Kill and death messages (with a test button and sound choice), login summary, sharing with friends, where Share posts, how long in a group counts as playing together, how long a break starts a new run, the minimap button, window size, and the what's-new tips.
+Stats profile, kill and death messages (with a test button and sound choice), login summary, sharing with friends, where Share posts, how long in a group counts as playing together, how long a break starts a new run, the minimap button, window size, and the what's-new tips.
 
 ## Files
 
 | File | What it does |
 | --- | --- |
-| `ForeverRunLog/Core.lua` | Tracking: sessions and runs, XP, gold, mobs, quests, gear, professions, zones, levels, group time, dungeons, PvP fights, full names, personal bests |
-| `ForeverRunLog/Economy.lua` | Sorts gold changes by the open window (vendor, trainer, AH, mail, trade, flights), gathered goods, prices |
-| `ForeverRunLog/Sync.lua` | Friends: background addon whispers, chunked summaries, the friend list picker |
-| `ForeverRunLog/UI.lua` | The window, every page, popups, kill messages, settings, slash commands |
-| `tests/` | Runs the addon against a mocked WoW API (`python3 tests/simulate.py`), including two players syncing |
+| `NumberGoUp/Core.lua` | Tracking: sessions and runs, profiles, the Forever Run Log import, XP, gold, mobs, quests, gear, professions, zones, levels, group time, dungeons, PvP fights, full names, personal bests |
+| `NumberGoUp/Economy.lua` | Sorts gold changes by the open window (vendor, trainer, AH, mail, trade, flights), gathered goods, prices |
+| `NumberGoUp/Sync.lua` | Friends: background addon whispers, chunked summaries, the friend list picker |
+| `NumberGoUp/UI.lua` | The window, every page, popups, kill messages, settings, slash commands |
+| `dev/tests/` | Runs the addon against a mocked WoW API (`python3 dev/tests/simulate.py`), including two players syncing, plus the upgrade and profile tests |
+| `tools/build.py` | Builds the CurseForge zip |
+| `curseforge/` | Project page text, logo, upload checklist |
 
-Data is saved in `WTF\Account\<account>\SavedVariables\ForeverRunLog.lua`.
+Data is saved in `WTF\Account\<account>\SavedVariables\NumberGoUp.lua`.
 
 ## Limits on Forever
 
@@ -57,6 +67,7 @@ Data is saved in `WTF\Account\<account>\SavedVariables\ForeverRunLog.lua`.
 
 ## Versions
 
+- **1.0:** renamed to Number Go Up, first CurseForge release, stats profiles (character / account / your own), imports Forever Run Log data
 - **0.10:** Settings page, kill messages with sound
 - **0.9:** PvP page
 - **0.8:** sidebar, corner resize, rename runs

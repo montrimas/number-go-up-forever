@@ -1,6 +1,6 @@
--- Forever Run Log: tracking
+-- Number Go Up: tracking
 -- Records what you get done in each play session and keeps it in
--- SavedVariables (ForeverRunLogDB). UI.lua shows it in game.
+-- SavedVariables (NumberGoUpDB). UI.lua shows it in game.
 --
 -- WoW: Forever runs on the modern client (interface 16001):
 --  * The combat log is closed to addons, so kills are counted from the
@@ -17,13 +17,13 @@ local TICK_SECONDS = 30
 -- version from the .toc, e.g. "0.5.0"
 do
   local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-  local ok, v = pcall(get, "ForeverRunLog", "Version")
+  local ok, v = pcall(get, ADDON_NAME, "Version")
   ns.VERSION = ok and type(v) == "string" and v or "?"
 end
 
 -- settings with defaults (changed on the Settings page)
 local function setting(key, default)
-  local st = ForeverRunLogDB and ForeverRunLogDB.settings
+  local st = NumberGoUpDB and NumberGoUpDB.settings
   local v = st and st[key]
   if v == nil then return default end
   return v
@@ -490,7 +490,7 @@ local function ensureChar()
   if not name then return false end
   local realm = safe(GetRealmName) or ""
   local key = realm ~= "" and (name .. "-" .. realm) or name
-  local chars = ForeverRunLogDB.characters
+  local chars = NumberGoUpDB.characters
   chars[key] = chars[key] or { sessions = {} }
   char = chars[key]
   char.name, char.realm = name, realm
@@ -623,10 +623,143 @@ local function mergeRun(list, first, last)
   return r
 end
 
--- all runs for the current character, oldest first
-function ns.GetRuns(onlyLast)
+---------------------------------------------------------------------------
+-- profiles: which characters' runs the window adds up. Runs are always
+-- recorded per character; a profile only picks whose runs you see.
+--   "char"    just the character you're on (default)
+--   "account" every character on this account
+--   "p1"...   your own named profiles, a set of characters
+---------------------------------------------------------------------------
+
+local function profilesDB()
+  NumberGoUpDB.profiles = NumberGoUpDB.profiles or {}
+  return NumberGoUpDB.profiles
+end
+
+local function charLabel(c)
+  return (c.fullName or c.name or "?") .. ((c.realm and c.realm ~= "") and (" - " .. c.realm) or "")
+end
+
+-- every character that has data, sorted by name: { key, char, label }
+function ns.CharacterList()
+  local out = {}
+  for key, c in pairs(NumberGoUpDB and NumberGoUpDB.characters or {}) do
+    if type(c) == "table" and type(c.sessions) == "table" then
+      out[#out + 1] = { key = key, char = c, label = charLabel(c), current = (c == char) }
+    end
+  end
+  table.sort(out, function(a, b) return a.label:lower() < b.label:lower() end)
+  return out
+end
+
+function ns.ActiveProfile()
+  local id = char and char.profile or "char"
+  if id ~= "char" and id ~= "account" and not profilesDB()[id] then id = "char" end
+  return id
+end
+
+-- { { id, name, custom } } built-ins first, then your own by name
+function ns.Profiles()
+  local out = {
+    { id = "char", name = "This character" },
+    { id = "account", name = "Whole account" },
+  }
+  local custom = {}
+  for id, pr in pairs(profilesDB()) do custom[#custom + 1] = { id = id, name = pr.name or id, custom = true } end
+  table.sort(custom, function(a, b) return a.name:lower() < b.name:lower() end)
+  for _, pr in ipairs(custom) do out[#out + 1] = pr end
+  return out
+end
+
+function ns.GetProfile(id) return profilesDB()[id] end
+
+function ns.ProfileName(id)
+  id = id or ns.ActiveProfile()
+  if id == "char" then return "This character" end
+  if id == "account" then return "Whole account" end
+  local pr = profilesDB()[id]
+  return pr and pr.name or "This character"
+end
+
+function ns.SetProfile(id)
+  if not char then return end
+  if id ~= "account" and not profilesDB()[id] then id = "char" end
+  char.profile = (id ~= "char") and id or nil
+  changed()
+end
+
+-- a new profile with the character you're on, picked for this character
+function ns.NewProfile(name)
+  if not char then return end
+  local db = profilesDB()
+  NumberGoUpDB.nextProfile = (NumberGoUpDB.nextProfile or 0) + 1
+  local id = "p" .. NumberGoUpDB.nextProfile
+  while db[id] do NumberGoUpDB.nextProfile = NumberGoUpDB.nextProfile + 1; id = "p" .. NumberGoUpDB.nextProfile end
+  local n = 0
+  for _ in pairs(db) do n = n + 1 end
+  local chars = {}
+  for key, c in pairs(NumberGoUpDB.characters) do if c == char then chars[key] = true end end
+  db[id] = { name = name or ("Profile " .. (n + 1)), chars = chars, created = now() }
+  ns.SetProfile(id)
+  return id
+end
+
+function ns.RenameProfile(id, name)
+  local pr = profilesDB()[id]
+  name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 32)
+  if pr and name ~= "" then pr.name = name; changed() end
+end
+
+function ns.SetProfileChar(id, key, on)
+  local pr = profilesDB()[id]
+  if not pr then return end
+  pr.chars = pr.chars or {}
+  pr.chars[key] = on and true or nil
+  changed()
+end
+
+function ns.DeleteProfile(id)
+  local db = profilesDB()
+  if not db[id] then return end
+  db[id] = nil
+  for _, c in pairs(NumberGoUpDB.characters) do
+    if type(c) == "table" and c.profile == id then c.profile = nil end
+  end
+  changed()
+end
+
+-- the character records the active profile adds up (the one you're on first)
+function ns.ProfileChars(id)
   if not char then return {} end
-  local list = char.sessions
+  id = id or ns.ActiveProfile()
+  if id == "char" then return { char } end
+  local out = { char }
+  local pr = profilesDB()[id]
+  for key, c in pairs(NumberGoUpDB.characters) do
+    if c ~= char and type(c) == "table" and type(c.sessions) == "table" and #c.sessions > 0
+       and (id == "account" or (pr and pr.chars and pr.chars[key])) then
+      out[#out + 1] = c
+    end
+  end
+  -- a custom profile without the current character: leave it out
+  if pr and id ~= "account" then
+    local mine = false
+    for key in pairs(pr.chars or {}) do if NumberGoUpDB.characters[key] == char then mine = true end end
+    if not mine then table.remove(out, 1) end
+  end
+  return out
+end
+
+-- more than one character in view: the UI names whose run is whose
+function ns.IsMultiProfile()
+  local n = 0
+  for _, c in ipairs(ns.ProfileChars()) do if #c.sessions > 0 then n = n + 1 end end
+  return n > 1
+end
+
+-- runs of one character, oldest first
+local function charRuns(owner, onlyLast)
+  local list = owner.sessions
   local runs, groupStart = {}, 1
   local from = 1
   if onlyLast then
@@ -637,19 +770,80 @@ function ns.GetRuns(onlyLast)
   for i = from, #list do
     local nxt = list[i + 1]
     if not nxt or splits(list[i], nxt) then
-      runs[#runs + 1] = mergeRun(list, groupStart, i)
+      local r = mergeRun(list, groupStart, i)
+      r.owner, r.ownerName = owner, owner.fullName or owner.name
+      runs[#runs + 1] = r
       groupStart = i + 1
     end
   end
   return runs
 end
 
+-- runs in the active profile, oldest first. onlyLast or scope "char" = just
+-- the character you're on (what friends see, the login summary, the minimap)
+function ns.GetRuns(onlyLast, scope)
+  if not char then return {} end
+  if onlyLast or scope == "char" then return charRuns(char, onlyLast) end
+  local owners = ns.ProfileChars()
+  if #owners == 1 and owners[1] == char then return charRuns(char) end
+  local all = {}
+  for _, owner in ipairs(owners) do
+    for _, r in ipairs(charRuns(owner)) do all[#all + 1] = r end
+  end
+  table.sort(all, function(a, b)
+    if a.start ~= b.start then return a.start < b.start end
+    return tostring(a.ownerName) < tostring(b.ownerName)
+  end)
+  return all
+end
+
+-- the run "This run" means: the live one, else the newest
+function ns.LiveIndex(runs)
+  for i = #runs, 1, -1 do if runs[i].live then return i end end
+  return #runs
+end
+
+-- the run before this one by the same character, and its index in runs
+function ns.PreviousOwnRun(runs, index)
+  local r = runs[index]
+  if not r then return end
+  for j = index - 1, 1, -1 do
+    if runs[j].owner == r.owner then return runs[j], j end
+  end
+end
+
+-- gold at the start and end of the profile: summed over its characters
+function ns.ProfileMoney(runs)
+  local firstOf, lastOf = {}, {}
+  for _, r in ipairs(runs) do
+    local o = r.owner or char
+    firstOf[o] = firstOf[o] or r
+    lastOf[o] = r
+  end
+  local a, z = 0, 0
+  for o, r in pairs(firstOf) do a = a + (r.startMoney or 0); z = z + (lastOf[o].endMoney or 0) end
+  return a, z
+end
+
+-- every session in the active profile, each with its character
+local function profileSessions()
+  local out = {}
+  for _, c in ipairs(ns.ProfileChars()) do
+    for _, s in ipairs(c.sessions) do out[#out + 1] = s end
+  end
+  if #out > 0 and #ns.ProfileChars() > 1 then
+    table.sort(out, function(a, b) return (a.start or 0) < (b.start or 0) end)
+  end
+  return out
+end
+
 function ns.GetCharacter() return char end
 
--- join a run with the one before it
+-- join a run with the one before it (same character)
 function ns.MergeWithPrevious(run)
-  if not char or not run or not run.first or run.first <= 1 then return false end
-  local s = char.sessions[run.first]
+  local owner = run and (run.owner or char)
+  if not owner or not run.first or run.first <= 1 then return false end
+  local s = owner.sessions[run.first]
   s.mergePrev, s.newRun = true, nil
   changed()
   return true
@@ -657,13 +851,14 @@ end
 
 -- one note per run, kept on the run's last session
 function ns.SetNote(run, text)
-  if not char or not run or not run.first then return end
+  local owner = run and (run.owner or char)
+  if not owner or not run.first then return end
   text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 120)
   for i = run.first, run.last do
-    local s = char.sessions[i]
+    local s = owner.sessions[i]
     if s then s.note = nil end
   end
-  local s = char.sessions[run.last]
+  local s = owner.sessions[run.last]
   if s and text ~= "" then s.note = text end
   changed()
 end
@@ -683,7 +878,7 @@ function ns.AllFights()
   if not char then return {} end
   -- sessions are in time order and so are their fights; keep that order
   local out = {}
-  for _, s in ipairs(char.sessions) do
+  for _, s in ipairs(profileSessions()) do
     for _, f in ipairs(s.fights or {}) do out[#out + 1] = f end
   end
   return out
@@ -696,7 +891,7 @@ function ns.LifetimeHK() return readHK() end
 function ns.DungeonRuns()
   if not char then return {} end
   local visits = {}
-  for _, s in ipairs(char.sessions) do
+  for _, s in ipairs(profileSessions()) do
     for _, d in ipairs(s.dungeons or {}) do visits[#visits + 1] = { d = d, live = (s == session and currentDungeon(s) == d) } end
   end
   table.sort(visits, function(a, b) return a.d.start < b.d.start end)
@@ -734,7 +929,7 @@ function ns.LevelTimeline()
     by[n] = by[n] or { level = n, play = 0, zones = {} }
     return by[n]
   end
-  for _, s in ipairs(char.sessions) do
+  for _, s in ipairs(profileSessions()) do
     local stop = (s == session) and now() or sessionEnd(s)
     for _, l in ipairs(s.levels or {}) do
       local e = lv(l.level)
@@ -840,14 +1035,62 @@ function ns.GetSession() return session end
 
 local H = {}
 
+-- Number Go Up used to be called Forever Run Log. If that addon is still
+-- installed, its saved data is loaded before ours (addons load in name order),
+-- so copy it over once, then turn the old addon off for the next login.
+local OLD_ADDON = "ForeverRunLog"
+
+local function deepCopy(t)
+  if type(t) ~= "table" then return t end
+  local out = {}
+  for k, v in pairs(t) do out[deepCopy(k)] = deepCopy(v) end
+  return out
+end
+
+local function migrateFromOldAddon()
+  local old = rawget(_G, "ForeverRunLogDB")
+  if NumberGoUpDB ~= nil or type(old) ~= "table" then return false end
+  -- a copy, not the same table: the old addon is still running this session
+  NumberGoUpDB = deepCopy(old)
+  NumberGoUpDB.migratedFrom = { addon = OLD_ADDON, version = old.settings and old.settings.whatsNewSeen, t = now() }
+  return true
+end
+
+local function disableOldAddon()
+  local A = C_AddOns or {}
+  local isLoaded = A.IsAddOnLoaded or IsAddOnLoaded
+  local disable = A.DisableAddOn or DisableAddOn
+  local ok, loaded = pcall(isLoaded or function() end, OLD_ADDON)
+  if ok and loaded and disable then
+    pcall(disable, OLD_ADDON) -- takes effect on the next login or /reload
+    return true
+  end
+  return false
+end
+
 function H.ADDON_LOADED(name)
   if name ~= ADDON_NAME then return end
-  ForeverRunLogDB = ForeverRunLogDB or {}
-  ForeverRunLogDB.version = DB_VERSION
-  ForeverRunLogDB.characters = ForeverRunLogDB.characters or {}
-  ForeverRunLogDB.settings = ForeverRunLogDB.settings or {}
-  for _, c in pairs(ForeverRunLogDB.characters) do
+  local fresh = NumberGoUpDB == nil
+  local migrated = migrateFromOldAddon()
+  if migrated then fresh = false end
+  local oldRunning = disableOldAddon()
+  NumberGoUpDB = NumberGoUpDB or {}
+  NumberGoUpDB.version = DB_VERSION
+  NumberGoUpDB.characters = NumberGoUpDB.characters or {}
+  NumberGoUpDB.settings = NumberGoUpDB.settings or {}
+  for _, c in pairs(NumberGoUpDB.characters) do
     if type(c.sessions) == "table" then pcall(repairSessions, c.sessions) end
+  end
+  if fresh then
+    -- new users get one welcome tip, not the history of what's new
+    NumberGoUpDB.settings.welcomePending = true
+    NumberGoUpDB.settings.whatsNewSeen = ns.VERSION
+  end
+  if migrated or oldRunning then
+    C_Timer.After(6, function()
+      print("|cff66bbffNumber Go Up|r: " .. (migrated and "copied your runs, friends and settings from Forever Run Log. " or "") ..
+        "Forever Run Log is turned off from your next login; you can delete its ForeverRunLog folder in Interface\\AddOns.")
+    end)
   end
   if ns.OnLoaded then ns.OnLoaded() end
 end
@@ -1127,8 +1370,8 @@ local frame = CreateFrame("Frame")
 for event in pairs(H) do pcall(frame.RegisterEvent, frame, event) end
 frame:SetScript("OnEvent", function(_, event, ...)
   local ok, err = pcall(H[event], ...)
-  if not ok and ForeverRunLogDB then
-    ForeverRunLogDB.lastError = tostring(err) .. " (" .. event .. ")"
+  if not ok and NumberGoUpDB then
+    NumberGoUpDB.lastError = tostring(err) .. " (" .. event .. ")"
   end
 end)
 

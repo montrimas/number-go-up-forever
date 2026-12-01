@@ -1,4 +1,4 @@
--- Forever Run Log: sharing with friends
+-- Number Go Up: sharing with friends
 -- Friends who also run the addon swap a small summary of their progress in
 -- the background, over hidden addon whispers (nothing shows in chat).
 --
@@ -7,12 +7,12 @@
 --   N              "I have sharing turned off"
 --
 -- Anyone who asks gets your summary unless you turn sharing off
--- (/runlog sharing). Friends you track are stored account-wide in
--- ForeverRunLogDB.friends.
+-- (/ngu sharing). Friends you track are stored account-wide in
+-- NumberGoUpDB.friends.
 
 local _, ns = ...
 
-local PREFIX = "FRunLog"
+local PREFIX = "NumberGoUp"
 local CHUNK = 220
 local SEND_GAP = 0.4        -- seconds between outgoing messages (stay under the throttle)
 local POLL_SECONDS = 300    -- ask tracked friends again when their data is older than this
@@ -60,8 +60,8 @@ local function rosterInfo(i)
 end
 
 local function db()
-  ForeverRunLogDB.friends = ForeverRunLogDB.friends or {}
-  return ForeverRunLogDB.friends
+  NumberGoUpDB.friends = NumberGoUpDB.friends or {}
+  return NumberGoUpDB.friends
 end
 
 -- data saved from an older version may miss newer fields
@@ -79,13 +79,13 @@ local function fillDefaults(d)
 end
 
 function ns.GetFriends()
-  if not ForeverRunLogDB then return {} end
+  if not NumberGoUpDB then return {} end
   local list = db()
   for _, f in pairs(list) do fillDefaults(f.data) end
   return list
 end
 
-local function sharingOn() return not (ForeverRunLogDB and ForeverRunLogDB.settings.shareOff) end
+local function sharingOn() return not (NumberGoUpDB and NumberGoUpDB.settings.shareOff) end
 ns.SharingOn = sharingOn
 
 ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ local function pct(xp, max) return (max and max > 0) and int((xp or 0) / max * 1
 function ns.BuildPayload()
   local c = ns.GetCharacter()
   if not c then return nil end
-  local runs = ns.GetRuns()
+  local runs = ns.GetRuns(false, "char") -- friends see this character, whatever profile you view
   local last = runs[#runs]
   local lvl, xp, max = ns.safe(UnitLevel, "player"), ns.safe(UnitXP, "player"), ns.safe(UnitXPMax, "player")
   local head = table.concat({
@@ -447,7 +447,7 @@ end
 ---------------------------------------------------------------------------
 
 function ns.SetSharing(on)
-  ForeverRunLogDB.settings.shareOff = not on
+  NumberGoUpDB.settings.shareOff = not on
   ns.Changed()
 end
 
@@ -459,7 +459,7 @@ end
 frame:SetScript("OnEvent", function(_, event, a, b, c, d)
   local ok, err = pcall(function()
     if event == "ADDON_LOADED" then
-      if a ~= "ForeverRunLog" then return end
+      if a ~= "NumberGoUp" then return end
       db()
       if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX) end
       local addFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
@@ -477,13 +477,13 @@ frame:SetScript("OnEvent", function(_, event, a, b, c, d)
       ns.Changed() -- friend list / roster changed: picker and online dots
     end
   end)
-  if not ok and ForeverRunLogDB then ForeverRunLogDB.lastError = tostring(err) .. " (sync " .. event .. ")" end
+  if not ok and NumberGoUpDB then NumberGoUpDB.lastError = tostring(err) .. " (sync " .. event .. ")" end
 end)
 
 if C_Timer and C_Timer.NewTicker then
   C_Timer.NewTicker(SEND_GAP, pump)
   C_Timer.NewTicker(60, function()
-    if not ForeverRunLogDB then return end
+    if not NumberGoUpDB then return end
     poll(false)
     -- push our changes to whoever is watching
     if next(watchers) and sharingOn() and time() - lastPush >= PUSH_SECONDS then

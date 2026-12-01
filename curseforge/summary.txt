@@ -1,0 +1,1 @@
+Logs every play session and shows your XP, gold, kills, dungeons, PvP and professions going up. Share progress with friends.

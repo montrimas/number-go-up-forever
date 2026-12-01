@@ -1,4 +1,4 @@
--- Forever Run Log: economy
+-- Number Go Up: economy
 -- Sorts every gold change by the window you had open when it happened:
 --   vendor (sold / bought / repairs), trainer, auction house, mailbox
 --   (auction sales vs other mail), trade, flight master.
@@ -243,7 +243,7 @@ function ns.ItemValue(link)
   local ah
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
   if api and api.GetAuctionPriceByItemLink then
-    local ok, p = pcall(api.GetAuctionPriceByItemLink, "ForeverRunLog", link)
+    local ok, p = pcall(api.GetAuctionPriceByItemLink, "NumberGoUp", link)
     if ok and type(p) == "number" and p > 0 then ah = p end
   end
   local vendor
@@ -355,5 +355,5 @@ frame:SetScript("OnEvent", function(_, event, a)
       if lastMoney == 0 then lastMoney = nil end
     end
   end)
-  if not ok and ForeverRunLogDB then ForeverRunLogDB.lastError = tostring(err) .. " (economy " .. event .. ")" end
+  if not ok and NumberGoUpDB then NumberGoUpDB.lastError = tostring(err) .. " (economy " .. event .. ")" end
 end)

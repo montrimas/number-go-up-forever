@@ -1,4 +1,4 @@
--- Minimal fake WoW API so ForeverRunLog.lua can run outside the game.
+-- Minimal fake WoW API so Number Go Up can run outside the game.
 -- The simulator drives it by changing STATE and calling Fire(event, ...).
 
 STATE = {

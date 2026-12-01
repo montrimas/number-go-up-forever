@@ -5,7 +5,7 @@ local function xpToLevel(level) return math.floor(1000 + level * level * 32) end
 
 function Login(reload)
   STATE.xpMax = xpToLevel(STATE.level)
-  Fire("ADDON_LOADED", "ForeverRunLog")
+  Fire("ADDON_LOADED", "NumberGoUp")
   Fire("PLAYER_ENTERING_WORLD", not reload, reload and true or false)
 end
 

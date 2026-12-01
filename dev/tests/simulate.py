@@ -17,10 +17,10 @@ import sys
 from lupa import luajit21 as lupa
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-TOC = os.path.join(ROOT, "ForeverRunLog", "ForeverRunLog.toc")
+ROOT = os.path.dirname(os.path.dirname(HERE))  # repo root (tests live in dev/tests)
+TOC = os.path.join(ROOT, "NumberGoUp", "NumberGoUp.toc")
 ADDON_FILES = [l.strip() for l in open(TOC, encoding="utf-8") if l.strip().endswith(".lua")]
-ADDON = [(f, open(os.path.join(ROOT, "ForeverRunLog", f), encoding="utf-8").read()) for f in ADDON_FILES]
+ADDON = [(f, open(os.path.join(ROOT, "NumberGoUp", f), encoding="utf-8").read()) for f in ADDON_FILES]
 TOC_VERSION = next(l.split(":", 1)[1].strip() for l in open(TOC, encoding="utf-8") if l.startswith("## Version"))
 MOCK = open(os.path.join(HERE, "mock_wow.lua"), encoding="utf-8").read().replace("__TOC_VERSION__", TOC_VERSION)
 HELPERS = open(os.path.join(HERE, "sim_helpers.lua"), encoding="utf-8").read()
@@ -37,14 +37,14 @@ def run(script):
         lua.execute(saved["state"])
     if saved["db"]:
         lua.execute(saved["db"])
-    load = lua.eval('function(src, name, ns) assert(loadstring(src, name))("ForeverRunLog", ns) end')
+    load = lua.eval('function(src, name, ns) assert(loadstring(src, name))("NumberGoUp", ns) end')
     ns = lua.table()
     for name, src in ADDON:
         load(src, name, ns)
     lua.execute(script)
-    saved["db"] = lua.eval('SerializeSV("ForeverRunLogDB", ForeverRunLogDB)')
+    saved["db"] = lua.eval('SerializeSV("NumberGoUpDB", NumberGoUpDB)')
     saved["state"] = lua.eval('SerializeSV("STATE", STATE)')
-    err = lua.eval("ForeverRunLogDB.lastError")
+    err = lua.eval("NumberGoUpDB.lastError")
     if err:
         sys.exit("addon error: " + err)
     return lua
@@ -173,19 +173,19 @@ Group({ "Justas" })
         'Loot("|cff1eff00|Hitem:9999::::::::44:::::::|h[Some Sword]|h|r")\n'
         'AtVendor(function() SellToVendor(23456); BuyFromVendor(1200); RepairAll(5321) end)\n'
         'Train(9000)\nFly(1450)\nAuctionSaleMail("Thick Leather", 42000)') + """
-SlashCmdList.FOREVERRUNLOG("")
+SlashCmdList.NUMBERGOUP("")
 """)
 
     out_dir = os.path.join(HERE, "out")
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "ForeverRunLog.lua")
+    path = os.path.join(out_dir, "NumberGoUp.lua")
     with open(path, "w", encoding="utf-8") as f:
         f.write(saved["db"])
 
     # ---- checks -------------------------------------------------------
     lua = lupa.LuaRuntime()
     lua.execute(saved["db"])
-    db = lua.globals().ForeverRunLogDB
+    db = lua.globals().NumberGoUpDB
     c = db.characters["Balys Sruoga-Forever-EU"]
     s = c.sessions
     n = len(list(s.keys()))
@@ -236,7 +236,7 @@ SlashCmdList.FOREVERRUNLOG("")
 
     # ---- what the window shows ----------------------------------------
     g = live.globals()
-    frame = g.ForeverRunLogFrame
+    frame = g.NumberGoUpFrame
     assert frame.shown, "window should open"
     print("\n[This run]\n" + g.Dump(frame))
     g.Click("History")
@@ -250,56 +250,67 @@ SlashCmdList.FOREVERRUNLOG("")
         if o.kind == "Button" and o.index == 1 and o:IsVisible() then return o end
         for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
       end
-      local row = find(ForeverRunLogFrame)
+      local row = find(NumberGoUpFrame)
       row.scripts.OnClick(row)
     """)
     print("\n[Oldest run from History]\n" + g.Dump(frame))
 
     # ---- notes, recap, share --------------------------------------------
     live.execute("""
-      SlashCmdList.FOREVERRUNLOG("note Tanaris pirates with Justas")
-      SlashCmdList.FOREVERRUNLOG("recap")
+      SlashCmdList.NUMBERGOUP("note Tanaris pirates with Justas")
+      SlashCmdList.NUMBERGOUP("recap")
     """)
-    print("\n[Recap /runlog recap]\n" + g.Dump(g.ForeverRunLogRecap))
-    live.execute('SlashCmdList.FOREVERRUNLOG("recap last")')
-    print("\n[Recap /runlog recap last]\n" + g.Dump(g.ForeverRunLogRecap))
+    print("\n[Recap /runlog recap]\n" + g.Dump(g.NumberGoUpRecap))
+    live.execute('SlashCmdList.NUMBERGOUP("recap last")')
+    print("\n[Recap /runlog recap last]\n" + g.Dump(g.NumberGoUpRecap))
     live.execute("""
-      SlashCmdList.FOREVERRUNLOG("share")
+      SlashCmdList.NUMBERGOUP("share")
       STATE.inGroup = true
-      SlashCmdList.FOREVERRUNLOG("share")
-      SlashCmdList.FOREVERRUNLOG("share last guild")
+      SlashCmdList.NUMBERGOUP("share")
+      SlashCmdList.NUMBERGOUP("share last guild")
     """)
     sent = list(g.SENT.values())
     print("\n[Sent to chat]\n" + "\n".join(sent))
-    assert sent[0].startswith("GUILD: [Run Log] This run so far:"), sent[0]
+    assert sent[0].startswith("GUILD: [Number Go Up] This run so far:"), sent[0]
     assert sent[1].startswith("PARTY: "), sent[1]
-    assert sent[2].startswith("GUILD: [Run Log] Run on Sun 29 Nov:"), sent[2]
+    assert sent[2].startswith("GUILD: [Number Go Up] Run on Sun 29 Nov:"), sent[2]
     assert all(len(m) - m.index(":") - 2 <= 255 for m in sent)
     assert "|" not in "".join(sent), "chat text must be plain"
-    live.execute('SlashCmdList.FOREVERRUNLOG("")')  # close
-    live.execute('SlashCmdList.FOREVERRUNLOG("")')  # open on This run
-    assert "Tanaris pirates with Justas" == g.ForeverRunLogDB.characters["Balys Sruoga-Forever-EU"].sessions[5].note
+    live.execute('SlashCmdList.NUMBERGOUP("")')  # close
+    live.execute('SlashCmdList.NUMBERGOUP("")')  # open on This run
+    assert "Tanaris pirates with Justas" == g.NumberGoUpDB.characters["Balys Sruoga-Forever-EU"].sessions[5].note
     g.Click("Progress")
     print("\n[Progress with bests]\n" + g.Dump(frame))
     printed = list(g.PRINTED.values())
     print("\n[Printed]\n" + "\n".join(printed))
-    # what's new: tips on first open of a new version, NEW on the tabs
+    # what's new: someone upgrading from 0.5 gets the tips they missed, newest first
     lg = live.globals()
-    d = lg.Dump(lg.ForeverRunLogFrame)
-    assert "New: settings" in d and "NEW" in d, d[:300]
+    # a brand-new user saw the welcome tip on first open
+    assert "Welcome to Number Go Up" in lg.Dump(lg.NumberGoUpFrame)
+    lg.Click("Got it")
+    live.execute("""
+      local st = NumberGoUpDB.settings
+      st.whatsNewSeen, st.whatsNewVisited, st.whatsNewVisitedFor, st.whatsNewBase, st.welcomePending = "0.5.0", nil, nil, nil, nil
+      SlashCmdList.NUMBERGOUP(""); SlashCmdList.NUMBERGOUP("")
+    """)
+    # one tip per page, newest first: the rename tip takes This run's slot
+    known = ["Forever Run Log is now Number Go Up", "New: stats profiles", "New: PvP page",
+             "New: Dungeons tab", "New: Economy tab", "New: level timeline"]
+    d = lg.Dump(lg.NumberGoUpFrame)
+    assert "NEW" in d, d[:300]
     titles = []
     for _ in range(10):
-        d = lg.Dump(lg.ForeverRunLogFrame)
-        titles.append(re.search(r"(New: [^|]+?) \|", d).group(1))
+        d = lg.Dump(lg.NumberGoUpFrame)
+        titles += [k for k in known if k + " |" in d]
         if "Got it" in d:
             break
         lg.Click("Next")
-    assert titles == ["New: settings", "New: PvP page", "New: sidebar and resizing", "New: Dungeons tab", "New: Economy tab", "New: level timeline"], titles
+    assert titles == known, titles
     lg.Click("Got it")
-    assert "New: level" not in lg.Dump(lg.ForeverRunLogFrame)
-    assert lg.ForeverRunLogDB.settings.whatsNewSeen == TOC_VERSION
-    live.execute('SlashCmdList.FOREVERRUNLOG(""); SlashCmdList.FOREVERRUNLOG("")')  # close + reopen: no tour again
-    assert "New: " not in lg.Dump(lg.ForeverRunLogFrame)
+    assert "New: level" not in lg.Dump(lg.NumberGoUpFrame)
+    assert lg.NumberGoUpDB.settings.whatsNewSeen == TOC_VERSION
+    live.execute('SlashCmdList.NUMBERGOUP(""); SlashCmdList.NUMBERGOUP("")')  # close + reopen: no tour again
+    assert "New: " not in lg.Dump(lg.NumberGoUpFrame)
     print("ok - what's new tips")
 
     # rename: the button turns the title into a text box
@@ -310,20 +321,20 @@ SlashCmdList.FOREVERRUNLOG("")
         if o.kind == "EditBox" and o:IsVisible() then return o end
         for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
       end
-      local eb = find(ForeverRunLogFrame)
+      local eb = find(NumberGoUpFrame)
       eb:SetText("STV grind with Vincas")
       eb.scripts.OnEnterPressed(eb)
     """)
-    d = lg.Dump(lg.ForeverRunLogFrame)
+    d = lg.Dump(lg.NumberGoUpFrame)
     assert "| STV grind with Vincas | Mon 30 Nov" in d and "| Rename |" in d, d[:500]
     lg.Click("History")
-    assert "STV grind with Vincas" in lg.Dump(lg.ForeverRunLogFrame)
+    assert "STV grind with Vincas" in lg.Dump(lg.NumberGoUpFrame)
     lg.Click("This run")
     print("ok - rename")
 
     # corner grip: drag right/down to scale the window up
     live.execute("""
-      local f = ForeverRunLogFrame
+      local f = NumberGoUpFrame
       local scale = 1
       f.GetScale = function() return scale end
       f.SetScale = function(_, v) scale = v end
@@ -339,14 +350,14 @@ SlashCmdList.FOREVERRUNLOG("")
       cursor = { 1000 + 170, 300 - 126 }   -- +20% of 850 x 630
       grip.scripts.OnUpdate(grip, 0.1)
       grip.scripts.OnMouseUp(grip, "LeftButton")
-      GRIP_SCALE = ForeverRunLogDB.settings.scale
+      GRIP_SCALE = NumberGoUpDB.settings.scale
     """)
     assert abs(lg.GRIP_SCALE - 1.2) < 0.01, lg.GRIP_SCALE
     print("ok - corner resize")
 
     # pvp page
     lg.Click("PvP")
-    d = lg.Dump(lg.ForeverRunLogFrame)
+    d = lg.Dump(lg.NumberGoUpFrame)
     print("\n[PvP]\n" + d)
     for want in ["Player kills | 5", "Deaths | 2", "K/D | 2.5", "Best streak | 3", "Rogue | 2 | 2 | 1.0", "Paladin | 1 | all wins",
                  "Mage | 1 | all wins", "Nemesis |", "Favourite victim | Elwynn Gankster  x2", "Rival | Elwynn Gankster  2-1",
@@ -357,49 +368,49 @@ SlashCmdList.FOREVERRUNLOG("")
 
     # kill toasts: the most interesting fact wins
     live.execute('HonorKill("Toast Guy", false, "Warlock", 46)')
-    t = lg.Dump(lg.ForeverRunLogToast)
+    t = lg.Dump(lg.NumberGoUpToast)
     assert "5th player kill! | Toast Guy  ·  46 Human Warlock" in t, t
     live.execute('Wait(40); HonorKill("Second Lock", false, "Warlock", 44)')
-    t = lg.Dump(lg.ForeverRunLogToast)
+    t = lg.Dump(lg.NumberGoUpToast)
     assert "5 Humans killed in total" in t and "2 Warlocks so far" in t, t
     live.execute('Wait(40); HonorKill("Toast Guy", false, "Warlock", 46)')
-    t = lg.Dump(lg.ForeverRunLogToast)
+    t = lg.Dump(lg.NumberGoUpToast)
     assert "Kill streak: 3!" in t, t
     live.execute('Wait(40); HonorKill("Toast Guy", false, "Warlock", 46)')
-    t = lg.Dump(lg.ForeverRunLogToast)
+    t = lg.Dump(lg.NumberGoUpToast)
     assert "Toast Guy killed again (3rd time)" in t, t
     live.execute('Wait(40); HonorKill("Gnomey", false, "Mage", 40); STATE.target = nil')
     live.execute("""
       STATE.target = { name = "Gnomey2", enemy = true, player = true, dead = true, class = "Priest", level = 40, race = "Gnome" }
       Fire("PLAYER_REGEN_ENABLED")
     """)
-    t = lg.Dump(lg.ForeverRunLogToast)
+    t = lg.Dump(lg.NumberGoUpToast)
     assert "10th player kill!" in t and "40 Gnome Priest" in t, t
     live.execute('DieTo("Toast Guy", "Warlock", 46); Wait(40); DieTo("Toast Guy", "Warlock", 46)')
-    assert "Toast Guy has killed you 2 times" in lg.Dump(lg.ForeverRunLogToast)
+    assert "Toast Guy has killed you 2 times" in lg.Dump(lg.NumberGoUpToast)
     played = list(lg.SOUNDS_PLAYED.values())
     assert played == [8192] * 11, played  # 10 kill messages + 1 "killed you" message, PvP warning (Horde)
-    live.execute('SlashCmdList.FOREVERRUNLOG("toasts")')
-    assert lg.ForeverRunLogDB.settings.noToasts
-    live.execute('SlashCmdList.FOREVERRUNLOG("toasts")')
+    live.execute('SlashCmdList.NUMBERGOUP("toasts")')
+    assert lg.NumberGoUpDB.settings.noToasts
+    live.execute('SlashCmdList.NUMBERGOUP("toasts")')
     print("ok - kill toasts")
 
     # settings page
-    live.execute('SlashCmdList.FOREVERRUNLOG("settings")')
-    d = lg.Dump(lg.ForeverRunLogFrame)
+    live.execute('SlashCmdList.NUMBERGOUP("settings")')
+    d = lg.Dump(lg.NumberGoUpFrame)
     print("\n[Settings]\n" + d)
-    assert "Settings | Forever Run Log v" in d and "Start a new run after a break of | 20 min" in d, d[:600]
+    assert "Settings | Number Go Up v" in d and "Start a new run after a break of | 20 min" in d, d[:600]
     lg.Click("Test message")
-    assert lg.ForeverRunLogToast.shown and lg.Dump(lg.ForeverRunLogToast) != ""
+    assert lg.NumberGoUpToast.shown and lg.Dump(lg.NumberGoUpToast) != ""
     lg.Click("Share my progress with friends who track me")
-    assert lg.ForeverRunLogDB.settings.shareOff
+    assert lg.NumberGoUpDB.settings.shareOff
     lg.Click("Share my progress with friends who track me")
-    assert not lg.ForeverRunLogDB.settings.shareOff
+    assert not lg.NumberGoUpDB.settings.shareOff
     lg.Click("Show the minimap button")
-    assert lg.ForeverRunLogDB.settings.hideMinimap
+    assert lg.NumberGoUpDB.settings.hideMinimap
     lg.Click("Show the minimap button")
     lg.Click("Show a summary of your last run in chat when you log in")
-    assert lg.ForeverRunLogDB.settings.noLoginRecap
+    assert lg.NumberGoUpDB.settings.noLoginRecap
     lg.Click("Show a summary of your last run in chat when you log in")
     # choosers: step the run gap and check runs regroup
     live.execute("""
@@ -407,38 +418,38 @@ SlashCmdList.FOREVERRUNLOG("")
         if o.kind == "Button" and rawget(o, "label") and tostring(o.label.text):find("20 min", 1, true) then return o end
         for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
       end
-      local b = find(ForeverRunLogFrame)
+      local b = find(NumberGoUpFrame)
       b.scripts.OnClick(b, "LeftButton")
     """)
-    assert lg.ForeverRunLogDB.settings.runGapMinutes == 30
+    assert lg.NumberGoUpDB.settings.runGapMinutes == 30
     live.execute("""
       local function find(o)
         if o.kind == "Button" and rawget(o, "label") and tostring(o.label.text):find("PvP warning", 1, true) then return o end
         for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
       end
-      local b = find(ForeverRunLogFrame)
+      local b = find(NumberGoUpFrame)
       b.scripts.OnClick(b, "LeftButton")
     """)
     # PvP warning -> next is Off -> next wraps to Raid warning
-    assert lg.ForeverRunLogDB.settings.toastSound == "off", lg.ForeverRunLogDB.settings.toastSound
+    assert lg.NumberGoUpDB.settings.toastSound == "off", lg.NumberGoUpDB.settings.toastSound
     live.execute("""
       local function find(o)
         if o.kind == "Button" and rawget(o, "label") and tostring(o.label.text):find("Off", 1, true) then return o end
         for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
       end
-      local b = find(ForeverRunLogFrame)
+      local b = find(NumberGoUpFrame)
       b.scripts.OnClick(b, "LeftButton")   -- raid
       b.scripts.OnClick(b, "LeftButton")   -- flag
     """)
     # Horde flag sound: 8213 refuses to play here, so the next candidate (8212) does
-    assert lg.ForeverRunLogDB.settings.toastSound == "flag" and list(lg.SOUNDS_PLAYED.values())[-1] == 8212, list(lg.SOUNDS_PLAYED.values())[-3:]
-    lg.ForeverRunLogDB.settings.runGapMinutes = None
+    assert lg.NumberGoUpDB.settings.toastSound == "flag" and list(lg.SOUNDS_PLAYED.values())[-1] == 8212, list(lg.SOUNDS_PLAYED.values())[-3:]
+    lg.NumberGoUpDB.settings.runGapMinutes = None
     lg.Click("This run")
     print("ok - settings")
 
     # dungeons
     lg.Click("Dungeons")
-    d = lg.Dump(lg.ForeverRunLogFrame)
+    d = lg.Dump(lg.NumberGoUpFrame)
     print("\n[Dungeons]\n" + d)
     assert "1 dungeon run" in d, d[:500]
     assert "Justas, Vadzis" in d and "Shriveled Heart" in d, d[:900]
@@ -446,7 +457,7 @@ SlashCmdList.FOREVERRUNLOG("")
     # economy
     lg.Click("This run")
     lg.Click("Economy")
-    d = lg.Dump(lg.ForeverRunLogFrame)
+    d = lg.Dump(lg.NumberGoUpFrame)
     print("\n[Economy]\n" + d)
     for want in ["Sold to vendors | 2g 34s", "Auction sales | 4g 20s", "Mail | 50s", "Repairs | 53s 21c",
                  "Bought from vendors | 12s", "Training | 90s", "Flights | 14s 50c",
@@ -454,13 +465,13 @@ SlashCmdList.FOREVERRUNLOG("")
         assert want in d, want
     assert "Some Sword" not in d, "only trade goods count as gathered"
     lg.Click("All time")
-    assert "All runs" in lg.Dump(lg.ForeverRunLogFrame)
+    assert "All runs" in lg.Dump(lg.NumberGoUpFrame)
     lg.Click("Run")
     lg.Click("This run")
 
     # boxes with more lines than fit open a full list
     g.Click("This run")
-    frame = g.ForeverRunLogFrame
+    frame = g.NumberGoUpFrame
     d = g.Dump(frame)
     m = re.search(r"\+(\d+) more, click to see all", d)
     assert m, "mob box should overflow: " + d[d.find("Mobs killed | "):][:200] + " ... " + d[d.rfind("Mobs killed"):][:300]
@@ -469,18 +480,18 @@ SlashCmdList.FOREVERRUNLOG("")
         if o.kind == "Button" and rawget(o, "more") and o:IsVisible() then return o end
         for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
       end
-      local row = find(ForeverRunLogFrame)
+      local row = find(NumberGoUpFrame)
       row.scripts.OnClick(row)
     """)
-    full = g.Dump(g.ForeverRunLogList)
+    full = g.Dump(g.NumberGoUpList)
     for i in range(1, 13):
         assert f"Sandscarab {i} |" in full, (i, full[:300])
     assert "total" in full or " of " in full
     print("\n[Full list]\n" + full)
     print("ok - full list popup")
-    live.execute('SlashCmdList.FOREVERRUNLOG("new")')
-    print("\n[Recap after /runlog new]\n" + g.Dump(g.ForeverRunLogRecap))
-    err = g.ForeverRunLogDB.lastError
+    live.execute('SlashCmdList.NUMBERGOUP("new")')
+    print("\n[Recap after /runlog new]\n" + g.Dump(g.NumberGoUpRecap))
+    err = g.NumberGoUpDB.lastError
     assert not err, err
 
 
@@ -493,7 +504,7 @@ def new_player(name, script):
     lua.execute(MOCK)
     lua.execute(HELPERS)
     lua.execute(f'STATE.name = "{name}"; STATE.now = {epoch(2026, 11, 30, 19, 55)}; STATE.level = 44; STATE.xp = 12000')
-    load = lua.eval('function(src, name, ns) assert(loadstring(src, name))("ForeverRunLog", ns) end')
+    load = lua.eval('function(src, name, ns) assert(loadstring(src, name))("NumberGoUp", ns) end')
     ns = lua.table()
     for fname, src in ADDON:
         load(src, fname, ns)
@@ -510,7 +521,7 @@ def route(players, rounds=40):
             out = [dict(m.items()) for m in lua.eval("ADDON_OUT").values()]
             lua.execute("ADDON_OUT = {}")
             for m in out:
-                assert m["prefix"] == "FRunLog" and m["ch"] == "WHISPER"
+                assert m["prefix"] == "NumberGoUp" and m["ch"] == "WHISPER"
                 dst = players.get(m["target"])
                 if dst is None:
                     lost.append(m["target"])
@@ -527,21 +538,26 @@ for i = 1, 30 do Kill("Wastewander Bandit", 560); Wait(90) end
 TurnIn(1690, 4800, 5200)
 """)
     players = {"Balys Sruoga": balys, "Justas": justas}
+    justas.execute('SlashCmdList.NUMBERGOUP("")')
+    jd = justas.globals().Dump(justas.globals().NumberGoUpFrame)
+    assert "Welcome to Number Go Up" in jd and "New: " not in jd and "NEW" not in jd, jd[:400]
+    justas.globals().Click("Got it")
+    justas.execute('SlashCmdList.NUMBERGOUP("")')
     g = balys.globals()
-    frame = g.ForeverRunLogFrame
+    frame = g.NumberGoUpFrame
 
     # Balys tracks Justas
-    balys.execute('SlashCmdList.FOREVERRUNLOG("add Justas")')
+    balys.execute('SlashCmdList.NUMBERGOUP("add Justas")')
     route(players)
-    f = g.ForeverRunLogDB.friends["justas"]
+    f = g.NumberGoUpDB.friends["justas"]
     assert f.data, "Balys should have Justas' data"
     assert f.data.level == 44 and f.data.totals.kills == 30, (f.data.level, f.data.totals.kills)
     assert f.data.runs[1].live, "Justas is mid-run"
 
     # Justas tracks Balys back
-    justas.execute('SlashCmdList.FOREVERRUNLOG("add Balys Sruoga")')
+    justas.execute('SlashCmdList.NUMBERGOUP("add Balys Sruoga")')
     route(players)
-    jb = justas.globals().ForeverRunLogDB.friends["balys sruoga"]
+    jb = justas.globals().NumberGoUpDB.friends["balys sruoga"]
     assert jb.data and jb.data.totals.runs == 6, "Justas should get Balys' 6 runs"
     assert jb.data.bests.xp.value == 74933, jb.data.bests.xp.value
 
@@ -549,10 +565,10 @@ TurnIn(1690, 4800, 5200)
     justas.execute('for i = 1, 6 do Kill("Wastewander Bandit", 560); Wait(30) end; Wait(150)')
     balys.execute("Wait(150)")
     route(players)
-    assert g.ForeverRunLogDB.friends["justas"].data.totals.kills == 36, g.ForeverRunLogDB.friends["justas"].data.totals.kills
+    assert g.NumberGoUpDB.friends["justas"].data.totals.kills == 36, g.NumberGoUpDB.friends["justas"].data.totals.kills
 
     # someone offline: the whisper goes nowhere and the error line is hidden
-    balys.execute('SlashCmdList.FOREVERRUNLOG("add Robis")')
+    balys.execute('SlashCmdList.NUMBERGOUP("add Robis")')
     lost = route(players)
     assert lost == ["Robis"], lost
     hidden = balys.eval('CHAT_FILTERS[1](nil, "CHAT_MSG_SYSTEM", "No player named \'Robis\' is currently playing.")')
@@ -561,29 +577,29 @@ TurnIn(1690, 4800, 5200)
     assert not shown, "other errors stay visible"
 
     # Justas turns sharing off
-    justas.execute('SlashCmdList.FOREVERRUNLOG("sharing")')
-    balys.execute('Wait(120); SlashCmdList.FOREVERRUNLOG("add Justas")')
+    justas.execute('SlashCmdList.NUMBERGOUP("sharing")')
+    balys.execute('Wait(120); SlashCmdList.NUMBERGOUP("add Justas")')
     route(players)
-    assert g.ForeverRunLogDB.friends["justas"].declined
-    justas.execute('SlashCmdList.FOREVERRUNLOG("sharing")')
-    balys.execute('Wait(120); SlashCmdList.FOREVERRUNLOG("add Justas")')
+    assert g.NumberGoUpDB.friends["justas"].declined
+    justas.execute('SlashCmdList.NUMBERGOUP("sharing")')
+    balys.execute('Wait(120); SlashCmdList.NUMBERGOUP("add Justas")')
     route(players)
-    assert not g.ForeverRunLogDB.friends["justas"].declined
+    assert not g.NumberGoUpDB.friends["justas"].declined
 
     balys.execute('Wait(60)')
-    balys.execute('SlashCmdList.FOREVERRUNLOG("friends")')
+    balys.execute('SlashCmdList.NUMBERGOUP("friends")')
     print("\n[Friends]\n" + g.Dump(frame))
     balys.execute("""
       local function find(o)
         if o.kind == "Button" and rawget(o, "key") == "justas" and o:IsVisible() then return o end
         for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
       end
-      local row = find(ForeverRunLogFrame)
+      local row = find(NumberGoUpFrame)
       row.scripts.OnClick(row)
     """)
     print("\n[Friend: Justas]\n" + g.Dump(frame))
     assert "You and Justas" in g.Dump(frame) and "Zul'Farrak" in g.Dump(frame)
-    assert f"Forever Run Log | v{TOC_VERSION}" in g.Dump(frame) and f"addon v{TOC_VERSION}" in g.Dump(frame)
+    assert f"Number Go Up | v{TOC_VERSION}" in g.Dump(frame) and f"addon v{TOC_VERSION}" in g.Dump(frame)
 
     balys.execute("""
       STATE.friends = { { "Justas", true, "Rogue", 44 }, { "Robis", false, "Warrior", 40 }, { "Kestas", true, "Mage", 38 } }
@@ -594,8 +610,8 @@ TurnIn(1690, 4800, 5200)
     print("\n[Add friend picker]\n" + g.Dump(frame))
     d = g.Dump(frame)
     assert "Kestas" in d and "Vadzis" in d and "Balys Sruoga  44" not in d
-    assert justas.globals().ForeverRunLogDB.lastError is None, justas.globals().ForeverRunLogDB.lastError
-    assert g.ForeverRunLogDB.lastError is None, g.ForeverRunLogDB.lastError
+    assert justas.globals().NumberGoUpDB.lastError is None, justas.globals().NumberGoUpDB.lastError
+    assert g.NumberGoUpDB.lastError is None, g.NumberGoUpDB.lastError
     print("\nok - friends sync between two clients")
 
     # Forever surnames: UnitName() gives "Vincas", but whispers and addon
@@ -605,18 +621,18 @@ TurnIn(1690, 4800, 5200)
 STATE.guildRoster = { { "Vincas Kudirka", true, "Priest", 44, "Player-Vincas" } }
 Login(); Zone("Tanaris"); for i = 1, 5 do Kill("Wastewander Bandit", 560); Wait(60) end
 """)
-    vc = vincas.globals().ForeverRunLogDB.characters["Vincas-Forever-EU"]
+    vc = vincas.globals().NumberGoUpDB.characters["Vincas-Forever-EU"]
     assert vc.fullName == "Vincas Kudirka", vc.fullName  # found via guild roster + GUID
     players["Vincas Kudirka"] = vincas
-    vincas.execute('SlashCmdList.FOREVERRUNLOG("add Balys")')
+    vincas.execute('SlashCmdList.NUMBERGOUP("add Balys")')
     lost = route(players)
     assert "Balys" in lost, lost
-    balys.execute('Wait(30); SlashCmdList.FOREVERRUNLOG("add Vincas Kudirka")')
+    balys.execute('Wait(30); SlashCmdList.NUMBERGOUP("add Vincas Kudirka")')
     route(players)
-    vf = dict(vincas.globals().ForeverRunLogDB.friends.items())
+    vf = dict(vincas.globals().NumberGoUpDB.friends.items())
     assert list(vf) == ["balys sruoga"], list(vf)
     assert vf["balys sruoga"].data and vf["balys sruoga"].data.totals.runs >= 6, "Vincas should get Balys' data"
-    assert g.ForeverRunLogDB.friends["vincas kudirka"].data.totals.kills == 5
+    assert g.NumberGoUpDB.friends["vincas kudirka"].data.totals.kills == 5
     # grouped with "Balys" (first name only); a party chat line teaches the full name
     vincas.execute("""
       Group({ "Balys" })
@@ -624,7 +640,7 @@ Login(); Zone("Tanaris"); for i = 1, 5 do Kill("Wastewander Bandit", 560); Wait(
       Group({ "Balys" })
       for i = 1, 35 do Wait(60) end
     """)
-    grp = vincas.eval('function() local s = ForeverRunLogDB.characters["Vincas-Forever-EU"].sessions; return s[#s].group end')()
+    grp = vincas.eval('function() local s = NumberGoUpDB.characters["Vincas-Forever-EU"].sessions; return s[#s].group end')()
     names = dict(grp.items())
     assert names.get("Balys Sruoga", 0) >= 30 * 60, names
     del players["Vincas Kudirka"]
@@ -637,21 +653,21 @@ Login(); Zone("Tanaris"); for i = 1, 5 do Kill("Wastewander Bandit", 560); Wait(
         if o.kind == "Button" and rawget(o, "index") == 4 and o:IsVisible() then return o end
         for _, c in ipairs(o.children) do local f = find(c) if f then return f end end
       end
-      local row = find(ForeverRunLogFrame)
+      local row = find(NumberGoUpFrame)
       row.scripts.OnClick(row)
     """)
     d = g.Dump(frame)
     # Justas was grouped 1h40m, Vadzis only for Zul'Farrak (~31 min): under the 1 h bar
     assert "with Justas" in d and "with Justas, Vadzis" not in d, d[:400]
     g.Click("Recap")
-    assert "Run recap | Sun 29 Nov" in g.Dump(g.ForeverRunLogRecap)
+    assert "Run recap | Sun 29 Nov" in g.Dump(g.NumberGoUpRecap)
     n = len(list(g.SENT.values()))
     g.Click("Share")
     assert "Run on Sun 29 Nov" in list(g.SENT.values())[n]
-    runs_before = len(list(g.ForeverRunLogDB.characters["Balys Sruoga-Forever-EU"].sessions.keys()))
+    runs_before = len(list(g.NumberGoUpDB.characters["Balys Sruoga-Forever-EU"].sessions.keys()))
     g.Click("New run")
     g.Click("Sure?")
-    runs_after = len(list(g.ForeverRunLogDB.characters["Balys Sruoga-Forever-EU"].sessions.keys()))
+    runs_after = len(list(g.NumberGoUpDB.characters["Balys Sruoga-Forever-EU"].sessions.keys()))
     assert runs_after == runs_before + 1, (runs_before, runs_after)
     def run_count():
         g.Click("History")

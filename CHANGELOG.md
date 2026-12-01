@@ -1,0 +1,36 @@
+# Changelog
+
+## 1.0.0
+
+First release on CurseForge. Forever Run Log is now **Number Go Up**.
+
+- New name. Open it with `/ngu` (`/runlog` still works).
+- Stats profiles: in Settings, "Show stats for" switches between this character, your whole account, or your own profile with the characters you pick. Runs are still saved per character, and friends see the character you're on.
+- Upgrading from Forever Run Log: install Number Go Up next to it and restart the game. Your runs, friends and settings are copied on the first login, and Forever Run Log is turned off from the next one.
+- New users get a short welcome tip instead of the what's-new tour.
+- Friend sync uses a new channel, so friends need Number Go Up too (Forever Run Log can't see it).
+
+## 0.10.0
+
+- Settings page (gear button): kill messages, sound, login summary, sharing, Share channel, playing-together time, run break length, minimap button, window size.
+- On-screen kill messages with sound, and "killed you" messages.
+
+## 0.9.0
+
+- PvP page: K/D, streaks, K/D by class, nemesis, rivals, revenge kills, fight log, by zone, duels.
+
+## 0.8.0
+
+- Sidebar, corner resize, rename runs.
+
+## 0.7.0
+
+- Dungeons page.
+
+## 0.6.0
+
+- Economy page, level timeline, what's-new tips.
+
+## 0.5.0 and earlier
+
+- Wider window, full-list popups, PvP tracking, full names, friends and sync, recap, share, personal bests, notes, merge runs, the in-game window.
