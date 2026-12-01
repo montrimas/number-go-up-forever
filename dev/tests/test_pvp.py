@@ -39,10 +39,9 @@ def main():
       Wait(3)
     """)
     assert kills(ns) == [("Sexy Explosion", "MAGE")], kills(ns)
-    t = toast(g)
-    assert "Player kill #149" in t and "Sexy Explosion" in t, t  # 148 before the addon
-    assert "First Mage" not in t, "had kills before the addon: no 'first' messages"
-    print("ok - kill without honor chat, named from target; counts lifetime kills:", t)
+    # an ordinary kill (149th, had kills before the addon so no "first Mage"): no message
+    assert not (g.NumberGoUpToast and g.NumberGoUpToast.shown), toast(g)
+    print("ok - kill without honor chat, named from target; ordinary kill gets no message")
 
     # 2. you switched target before they died; their nameplate showed them dying
     lua.execute(f"""
@@ -72,6 +71,20 @@ def main():
     s = ns.GetSession()
     assert s.hkKills == 3 and s.honorNamed == 3 and s.pvpKills == 3, (s.hkKills, s.honorNamed, s.pvpKills)
     print("ok - unknown victim still counted:", toast(g))
+    # two more unknowns right after: the fight log shows one line for the three
+    lua.execute("""
+      Wait(5); STATE.hk = STATE.hk + 1; Fire("PLAYER_PVP_KILLS_CHANGED"); Wait(3)
+      Wait(5); STATE.hk = STATE.hk + 1; Fire("PLAYER_PVP_KILLS_CHANGED"); Wait(3)
+      SlashCmdList.NUMBERGOUP("")
+    """)
+    if "Got it" in g.Dump(g.NumberGoUpFrame):
+        g.Click("Got it")
+    g.Click("PvP")
+    d = g.Dump(g.NumberGoUpFrame)
+    assert "killed | 3 unknown players" in d or "killed 3 unknown players" in d, d[d.find("Fight log"):][:400]
+    assert "Unnamed kills | 3" in d, d
+    lua.execute('NumberGoUpFrame:Hide()')
+    print("ok - unknown kills grouped in the fight log")
 
     # 4. counter first, chat line 3 s later: the guess gets the right name, no double count
     lua.execute(f"""
@@ -87,7 +100,7 @@ def main():
     """)
     s = ns.GetSession()
     assert kills(ns)[-1][0] == "Real Victim", kills(ns)
-    assert s.pvpKills == 4 and s.honorNamed == 4, (s.pvpKills, s.honorNamed)
+    assert s.pvpKills == 6 and s.honorNamed == 6, (s.pvpKills, s.honorNamed)
     assert dict(s.victims) .get("Wrong Guess") is None, dict(s.victims)
     print("ok - late chat line renames the guessed kill")
 
@@ -103,7 +116,7 @@ def main():
       STATE.target = nil
     """)
     s = ns.GetSession()
-    assert kills(ns)[-1] == ("Chat Named", "PRIEST") and s.pvpKills == 5, (kills(ns), s.pvpKills)
+    assert kills(ns)[-1] == ("Chat Named", "PRIEST") and s.pvpKills == 7, (kills(ns), s.pvpKills)
     print("ok - normal honor line counted once")
 
     # 6. hidden (secret) chat line: noted for debugging, kill still counted
@@ -123,11 +136,22 @@ def main():
     assert d.secret == 1 and d.unmatched == 1 and d.lines[1] == "Totally different text for Bob", dict(d)
     assert g.NumberGoUpDB.lastError is None, g.NumberGoUpDB.lastError
 
-    # 7. 150th lifetime kill gets its own message only on milestones; the lifetime count is right
-    runs = ns.GetRuns()
-    total = sum(r.pvpKills for r in runs.values())
-    assert total == 6 and ns.LifetimeHK() == 154, (total, ns.LifetimeHK())
-    print("ok - secret honor line handled, lifetime", ns.LifetimeHK())
+    assert ns.LifetimeHK() == 156, ns.LifetimeHK()
+
+    # 7. lifetime milestone: the 250th kill counts the kills from before the addon
+    lua, ns, g = fresh(249)
+    lua.execute(f"""
+      STATE.target = {{ name = "Milestone Guy", class = "Hunter", level = 45, {ENEMY} }}
+      Fire("PLAYER_TARGET_CHANGED")
+      STATE.target.dead = true
+      Fire("UNIT_HEALTH", "target")
+      STATE.hk = 250
+      Fire("PLAYER_PVP_KILLS_CHANGED")
+      Wait(3)
+    """)
+    assert "250th player kill! | Milestone Guy" in toast(g), toast(g)
+    print("ok - lifetime milestone:", toast(g))
+    print("ok - secret honor line handled")
 
 
 if __name__ == "__main__":

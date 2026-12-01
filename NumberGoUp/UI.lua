@@ -1425,14 +1425,32 @@ local function renderPvp(p, runs)
   local unnamed = r.pvpKills
   for _, c in pairs(r.victims or {}) do unnamed = unnamed - c end
   if unnamed > 0 then rows[#rows + 1] = { left = "Unnamed kills", right = tostring(unnamed),
-    tip = { "Unnamed kills", "Counted by the game's honor counter, but chat didn't say who (battlegrounds)." } } end
+    tip = { "Unnamed kills", "Counted by the game's honor counter, but chat didn't say who and you hadn't targeted or seen them." } } end
   p.rivals:Fill("Rivals", rows, "No fights yet.")
 
   -- fight log, newest first
   local log = {}
-  for i = #fights, 1, -1 do
+  local i = #fights
+  while i >= 1 do
     local f = fights[i]
-    local who = classColor(f.class) .. (f.name == "?" and "someone" or f.name) .. "|r" .. (f.level and (GREY .. " " .. f.level .. "|r") or "")
+    -- back-to-back kills nobody could name: one line ("killed 3 unknown players")
+    local n, j = 0, i
+    while j >= 1 and fights[j].kind == "kill" and fights[j].name == "?" and fights[j].zone == f.zone do
+      n, j = n + 1, j - 1
+    end
+    if n >= 2 then
+      local oldest = fights[j + 1]
+      log[#log + 1] = {
+        left = "|cff66dd66killed|r " .. n .. " unknown players",
+        right = GREY .. (f.zone or "") .. "  " .. date("%d/%m %H:%M", f.t) .. "|r",
+        tip = { "Killed " .. n .. " players",
+          day(oldest.t) .. ", " .. clock(oldest.t) .. " - " .. clock(f.t) .. (f.zone and ("  ·  " .. f.zone) or ""),
+          DIM .. "The game counted these honorable kills but didn't say who, and you hadn't targeted or seen them.|r" },
+      }
+      i = j
+    else
+    i = i - 1
+    local who = classColor(f.class) .. (f.name == "?" and "an unknown player" or f.name) .. "|r" .. (f.level and (GREY .. " " .. f.level .. "|r") or "")
     local tip = { (f.kind == "kill" and "Killed " or "Killed by ") .. (f.name == "?" and "someone" or f.name),
       day(f.t) .. ", " .. clock(f.t) .. (f.zone and ("  ·  " .. f.zone) or "") }
     local bits = {}
@@ -1455,6 +1473,7 @@ local function renderPvp(p, runs)
       right = GREY .. (f.zone or "") .. "  " .. date("%d/%m %H:%M", f.t) .. "|r",
       tip = tip,
     }
+    end
   end
   p.log:Fill("Fight log", log, "No fights logged yet.")
 
@@ -2167,11 +2186,10 @@ function ns.OnFight(f)
     main = classN .. " " .. plural(className(f.class), classN) .. " killed"
   elseif f.race and ((raceN == 1 and not older) or milestone(raceN)) then
     main = raceN == 1 and ("First " .. f.race .. " killed!") or (raceN .. " " .. plural(f.race, raceN) .. " killed in total")
-  elseif nameN >= 2 then
+  elseif f.name ~= "?" and (nameN == 3 or nameN == 5 or nameN == 10 or (nameN > 10 and nameN % 10 == 0)) then
     main = who .. " killed again (" .. ordinal(nameN) .. " time)"
-  else
-    main = "Player kill #" .. total
   end
+  if not main then return end -- an ordinary kill: counted and logged, no message
   local sound = true
   -- a second fact for the small line
   if f.class and classN > 1 and not main:find(className(f.class), 1, true) then
@@ -2193,7 +2211,7 @@ local TOAST_SAMPLES = {
   { "10 Rogues killed", "Stabby  ·  47 Human Rogue" },
   { "25 Gnomes killed in total", "Tinker Tim  ·  43 Gnome Mage" },
   { "Sneaky Pete killed again (3rd time)", "Sneaky Pete  ·  45 Human Rogue  ·  12 Rogues so far" },
-  { "Player kill #37", "Random Guy  ·  44 Dwarf Hunter" },
+  { "Random Guy killed again (5th time)", "Random Guy  ·  44 Dwarf Hunter" },
 }
 
 local function checkbox(parent, label, get, set, tip)

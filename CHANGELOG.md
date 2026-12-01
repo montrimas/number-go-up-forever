@@ -5,7 +5,8 @@
 - Fixed auction sales from the mailbox: when you collected several sales, only one was counted as an auction sale and the rest showed as plain mail. Now every sale counts, whether you click each mail, use Open All, or another addon collects them.
 - Fixed Gathered on the Economy page counting trade goods you bought (auction house, mail, vendors) or got from quests. It now only counts what you loot yourself.
 - Fixed player kills going uncounted when the game's "dies, honorable kill" chat line doesn't arrive. The addon now watches the honor counter and names the kill from the enemy you were fighting (target, mouseover or nameplate), or logs it as "someone" if it can't tell. Kill messages show up for these kills too.
-- Kill messages count the honorable kills you had before installing the addon ("Player kill #149"), and "First Mage killed!" style messages only show when you have no older kills.
+- Kill messages only show for interesting kills: revenge, kill streaks, lifetime milestones (counting the honorable kills you had before the addon), firsts and milestones per class or race, and killing the same player for the 3rd, 5th or 10th time. Ordinary kills are still counted and logged, just without a message. "First Mage killed!" style messages only show when you have no older kills.
+- Kills nobody could name show in the fight log as one line when they come back to back ("killed 3 unknown players").
 
 ## 1.0.0
 

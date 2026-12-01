@@ -361,7 +361,7 @@ SlashCmdList.NUMBERGOUP("")
     lg.Click("PvP")
     d = lg.Dump(lg.NumberGoUpFrame)
     print("\n[PvP]\n" + d)
-    for want in ["Player kills | 5", "Deaths | 2", "K/D | 2.5", "Best streak | 4", "killed someone", "Rogue | 2 | 2 | 1.0", "Paladin | 1 | all wins",
+    for want in ["Player kills | 5", "Deaths | 2", "K/D | 2.5", "Best streak | 4", "killed an unknown player", "Rogue | 2 | 2 | 1.0", "Paladin | 1 | all wins",
                  "Mage | 1 | all wins", "Nemesis |", "Favourite victim | Elwynn Gankster  x2", "Rival | Elwynn Gankster  2-1",
                  "Revenge kills | 1", "Kills with friends | 1  most with Vincas Kudirka (1)", "Unnamed kills | 1",
                  "killed Elwynn Gankster 45 revenge", "died to Rogue Stabber 47"]:

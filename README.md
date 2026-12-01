@@ -61,7 +61,7 @@ Class, level, race and guild are only known for players you had targeted (or saw
 
 ## Kill messages
 
-After each player kill a short message pops up on screen for a few seconds with the most interesting fact about it: "Revenge on ...!", "Kill streak: 5!", "100th player kill!", "First Paladin killed!", "10 Rogues killed", "25 Gnomes killed in total", "... killed again (3rd time)" or just "Player kill #37". A player who kills you more than once gets a red "... has killed you 3 times". Turn them off in Settings or with `/ngu toasts`.
+After each player kill a short message pops up on screen for a few seconds with the most interesting fact about it: "Revenge on ...!", "Kill streak: 5!", "100th player kill!", "First Paladin killed!", "10 Rogues killed", "25 Gnomes killed in total" or "... killed again (3rd time)". Ordinary kills don't get a message. Milestones count the honorable kills you had before the addon. A player who kills you more than once gets a red "... has killed you 3 times". Turn them off in Settings or with `/ngu toasts`.
 
 ## Profiles
 
