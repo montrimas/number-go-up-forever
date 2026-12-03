@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- "Per hour" numbers only show once a run has 15 minutes of play, so they don't jump around at the start.
+- Time marked AFK no longer counts toward "per hour", the time to next level, or the best XP per hour. Runs show how long you were AFK.
+
 ## 1.0.1
 
 - Fixed auction sales from the mailbox: when you collected several sales, only one was counted as an auction sale and the rest showed as plain mail. Now every sale counts, whether you click each mail, use Open All, or another addon collects them.

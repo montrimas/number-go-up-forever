@@ -87,11 +87,23 @@ local function short(n)
   return comma(n)
 end
 
-local function hoursOf(r) return math.max(r.playSeconds, 60) / 3600 end
+-- hours you were actually playing: AFK time left out
+local function activeSeconds(r) return math.max(0, (r.playSeconds or 0) - (r.afkSeconds or 0)) end
+local function hoursOf(r) return math.max(activeSeconds(r), 60) / 3600 end
+
+-- "per hour" only once there's enough play behind it to mean something
+local MIN_RATE_SECONDS = 15 * 60
+local function rateReady(seconds) return (seconds or 0) >= MIN_RATE_SECONDS end
+local RATE_LATER = "|cff888888per hour after 15 min|r"
+-- "13m played" or "1h 2m played (10m AFK)"
+local function playedText(r)
+  local afk = r.afkSeconds or 0
+  return duration(r.playSeconds) .. " played" .. (afk >= 60 and (" (" .. duration(afk) .. " AFK)") or "")
+end
 
 -- seconds until the next level at this run's pace, or nil
 local function timeToLevel(r)
-  if not r.live or r.playSeconds < 10 * 60 or r.xpGained <= 0 then return nil end
+  if not r.live or not rateReady(activeSeconds(r)) or r.xpGained <= 0 then return nil end
   local left = (r.endXPMax or 0) - (r.endXP or 0)
   if left <= 0 then return nil end
   return left / (r.xpGained / hoursOf(r)) * 3600
@@ -677,7 +689,7 @@ local function renderRun(p, r, isPast, runs, index)
   local news = (runs and index) and ns.NewBests(runs, index) or {}
   if #news > 0 then extra[#extra + 1] = GOLDTXT .. "new best: " .. bestNames(news) .. "|r" end
   p.head:SetText(r.note or (r.live and "This run" or "Run from " .. day(r.start)))
-  p.sub:SetText(when .. "  ·  " .. duration(r.playSeconds) .. " played" ..
+  p.sub:SetText(when .. "  ·  " .. playedText(r) ..
     (#extra > 0 and ("  ·  " .. table.concat(extra, ", ")) or ""))
 
   -- level + bar
@@ -710,11 +722,12 @@ local function renderRun(p, r, isPast, runs, index)
   local other = math.max(0, r.xpGained - r.xpFromKills - r.xpFromQuests)
   local net = r.endMoney - r.startMoney
   local t = p.tiles
-  t[1]:Set("XP gained", comma(r.xpGained), comma(r.xpGained / hours) .. " per hour", ttl and {
+  local ready = rateReady(activeSeconds(r))
+  t[1]:Set("XP gained", comma(r.xpGained), ready and (comma(r.xpGained / hours) .. " per hour") or RATE_LATER, ttl and {
     "XP", comma(r.xpGained / hours) .. " XP per hour this run",
     "Next level in about " .. duration(ttl) .. " at this pace",
   } or nil)
-  t[2]:Set("Gold", coins(net, true), coins(net / hours, true) .. " per hour", {
+  t[2]:Set("Gold", coins(net, true), ready and (coins(net / hours, true) .. " per hour") or RATE_LATER, {
     "Gold this run",
     "Looted: " .. coins(r.moneyLooted),
     "Quest rewards: " .. coins(r.moneyFromQuests),
@@ -932,8 +945,10 @@ local function renderProgress(p, runs)
   end
   local first, last = runs[1], runs[#runs]
   local played, xp, kills, won, lost, quests, deaths, pk, pd = 0, 0, 0, 0, 0, 0, 0, 0, 0
+  local active = 0
   for _, r in ipairs(runs) do
     played, xp, kills = played + r.playSeconds, xp + r.xpGained, kills + r.kills
+    active = active + activeSeconds(r)
     won, lost, quests, deaths = won + r.duelsWon, lost + r.duelsLost, quests + r.quests, deaths + r.deaths
     pk, pd = pk + r.pvpKills, pd + r.pvpDeaths
   end
@@ -956,7 +971,7 @@ local function renderProgress(p, runs)
       string.format("%.2f levels gained", levelFrac(last.endLevel, last.endXP, last.endXPMax) - levelFrac(first.startLevel, first.startXP, first.startXPMax)))
   end
   t[2]:Set("Played", duration(played), #runs .. " runs, " .. duration(played / #runs) .. " average")
-  t[3]:Set("XP gained", comma(xp), comma(xp / math.max(played / 3600, 1 / 60)) .. " per hour")
+  t[3]:Set("XP gained", comma(xp), rateReady(active) and (comma(xp / math.max(active / 3600, 1 / 60)) .. " per hour") or RATE_LATER)
   local m0, m1 = ns.ProfileMoney(runs)
   t[4]:Set("Gold", coins(m1 - m0, true), "now " .. coins(m1))
   t[5]:Set("Mobs killed", comma(kills), quests .. " quests  ·  " .. deaths .. " deaths")
@@ -1546,6 +1561,7 @@ local function econScope(runs)
       all.moneyLooted = all.moneyLooted + r.moneyLooted
       all.moneyFromQuests = all.moneyFromQuests + r.moneyFromQuests
       all.playSeconds = all.playSeconds + r.playSeconds
+      all.afkSeconds = (all.afkSeconds or 0) + (r.afkSeconds or 0)
       if r.econTracked and not all.since then all.since = r.start end
     end
     all.startMoney, all.endMoney = ns.ProfileMoney(runs)
@@ -1613,17 +1629,18 @@ local function renderEconomy(p, runs)
     return
   end
   if state.econAll then
-    p.sub:SetText("All runs  ·  " .. duration(r.playSeconds) .. " played" ..
+    p.sub:SetText("All runs  ·  " .. playedText(r) ..
       (r.since and ("  ·  sorted since " .. day(r.since)) or "  ·  sorting starts with this version"))
   else
-    p.sub:SetText((r.live and "This run" or ("Run from " .. day(r.start))) .. "  ·  " .. duration(r.playSeconds) .. " played" ..
+    p.sub:SetText((r.live and "This run" or ("Run from " .. day(r.start))) .. "  ·  " .. playedText(r) ..
       (r.econTracked and "" or "  ·  from before economy tracking"))
   end
 
   local sum = ns.EconSummary(r)
-  local hours = math.max(r.playSeconds, 60) / 3600
-  p.tiles[1]:Set("Earned", "|cff66dd66" .. coins(sum.totalIn) .. "|r", coins(sum.totalIn / hours) .. " per hour")
-  p.tiles[2]:Set("Spent", RED .. coins(sum.totalOut) .. "|r", coins(sum.totalOut / hours) .. " per hour")
+  local hours = hoursOf(r)
+  local ready = rateReady(activeSeconds(r))
+  p.tiles[1]:Set("Earned", "|cff66dd66" .. coins(sum.totalIn) .. "|r", ready and (coins(sum.totalIn / hours) .. " per hour") or RATE_LATER)
+  p.tiles[2]:Set("Spent", RED .. coins(sum.totalOut) .. "|r", ready and (coins(sum.totalOut / hours) .. " per hour") or RATE_LATER)
   p.tiles[3]:Set("Net", coins(sum.net, true), "now " .. coins(r.endMoney) .. " on hand")
 
   p.ins:Fill("Money in", moneyRows(sum.ins, sum.totalIn), "Nothing earned yet.")
@@ -3024,7 +3041,7 @@ local function shareText(r, runs, index)
   local parts = {
     duration(r.playSeconds),
     levelText(r, true),
-    comma(r.xpGained) .. " XP (" .. short(r.xpGained / h) .. "/h)",
+    comma(r.xpGained) .. " XP" .. (rateReady(activeSeconds(r)) and (" (" .. short(r.xpGained / h) .. "/h)") or ""),
     plainCoins(r.endMoney - r.startMoney, true) .. " gold",
     r.kills .. " mobs killed",
     r.quests .. " quests",
@@ -3142,13 +3159,14 @@ function ns.ShowRecap(runs, index)
   recap.run, recap.runs, recap.index = r, runs, index
   recap.title:SetText(r.note or (r.live and "This run so far" or "Run recap"))
   recap.sub:SetText(day(r.start) .. ", " .. clock(r.start) .. (r.live and "" or ("-" .. clock(r.finish))) ..
-    "  ·  " .. duration(r.playSeconds) .. " played")
+    "  ·  " .. playedText(r))
 
   local h = hoursOf(r)
+  local ready = rateReady(activeSeconds(r))
   local items = {
     { "Level", levelText(r) },
-    { "XP", comma(r.xpGained) .. GREY .. "  ·  " .. comma(r.xpGained / h) .. " per hour|r" },
-    { "Gold", coins(r.endMoney - r.startMoney, true) .. GREY .. "  ·  " .. coins((r.endMoney - r.startMoney) / h, true) .. " per hour|r" },
+    { "XP", comma(r.xpGained) .. (ready and (GREY .. "  ·  " .. comma(r.xpGained / h) .. " per hour|r") or "") },
+    { "Gold", coins(r.endMoney - r.startMoney, true) .. (ready and (GREY .. "  ·  " .. coins((r.endMoney - r.startMoney) / h, true) .. " per hour|r") or "") },
     { "Mobs killed", comma(r.kills) .. GREY .. "  ·  " .. r.quests .. " quests  ·  " .. r.deaths .. (r.deaths == 1 and " death" or " deaths") .. "|r" },
   }
   if r.pvpKills + r.pvpDeaths > 0 then

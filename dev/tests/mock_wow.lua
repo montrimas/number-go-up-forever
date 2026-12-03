@@ -102,6 +102,7 @@ function UnitExists(unit) if unit == "player" then return true end return T(unit
 function UnitIsPlayer(unit) if unit == "player" then return true end local t = T(unit) return t and t.player or false end
 function UnitCanAttack(a, b) local t = T(b) return t and t.enemy or false end
 function UnitIsDeadOrGhost(unit) local t = T(unit) return t and t.dead or false end
+function UnitIsAFK(unit) if unit == "player" then return STATE.afk == true end return false end
 COMBATLOG_XPGAIN_EXHAUSTION1 = "%s dies, you gain %d experience. (%s exp %s bonus)"
 LOOT_ITEM_SELF = "You receive loot: %s."
 LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."

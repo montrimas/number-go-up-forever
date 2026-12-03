@@ -324,6 +324,19 @@ end
 
 local function sessionEnd(s) return s.finish or s.lastSeen or s.start end
 
+-- time marked AFK, so "per hour" only counts time you were playing
+local function checkAFK()
+  local s = session
+  if not s then return end
+  local afk = safe(UnitIsAFK, "player") == true
+  if afk and not s.afkSince then
+    s.afkSince = now()
+  elseif not afk and s.afkSince then
+    s.afkSeconds = (s.afkSeconds or 0) + math.max(0, now() - s.afkSince)
+    s.afkSince = nil
+  end
+end
+
 -- add the time since the last check to the zone you're in
 -- also keeps time played per level, and per zone at each level
 local function accrueZone(s)
@@ -576,7 +589,7 @@ local function mergeRun(list, first, last)
   local a, z = list[first], list[last]
   local r = {
     start = a.start, finish = sessionEnd(z), live = (z == session), crashed = false,
-    logins = last - first + 1, playSeconds = 0, reloads = 0,
+    logins = last - first + 1, playSeconds = 0, afkSeconds = 0, reloads = 0,
     startLevel = a.startLevel, startXP = a.startXP, startXPMax = a.startXPMax,
     endLevel = z.endLevel, endXP = z.endXP, endXPMax = z.endXPMax,
     startMoney = a.startMoney or 0, endMoney = z.endMoney or 0,
@@ -593,6 +606,9 @@ local function mergeRun(list, first, last)
     local s = list[i]
     local stop = (s == session) and now() or sessionEnd(s)
     r.playSeconds = r.playSeconds + math.max(0, stop - s.start)
+    local afk = s.afkSeconds or 0
+    if s.afkSince then afk = afk + math.max(0, stop - s.afkSince) end
+    r.afkSeconds = r.afkSeconds + math.min(afk, math.max(0, stop - s.start))
     for _, k in ipairs({ "reloads", "xpGained", "xpFromKills", "xpFromQuests", "moneyFromQuests",
                          "moneyLooted", "kills", "deaths", "quests", "duelsWon", "duelsLost" }) do
       r[k] = r[k] + (s[k] or 0)
@@ -996,7 +1012,10 @@ end
 
 ns.BESTS = {
   { key = "xph", label = "Best XP/hour", short = "XP/hour",
-    value = function(r) if r.playSeconds >= 30 * 60 then return r.xpGained / (r.playSeconds / 3600) end end },
+    value = function(r)
+      local active = r.playSeconds - (r.afkSeconds or 0)
+      if active >= 30 * 60 then return r.xpGained / (active / 3600) end
+    end },
   { key = "xp", label = "Most XP", short = "most XP", value = function(r) return r.xpGained end },
   { key = "gold", label = "Most gold", short = "most gold", value = function(r) return r.endMoney - r.startMoney end },
   { key = "kills", label = "Most mobs killed", short = "most mobs", value = function(r) return r.kills end },
@@ -1103,6 +1122,11 @@ function H.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
   else
     H.ZONE_CHANGED_NEW_AREA()
   end
+  checkAFK()
+end
+
+function H.PLAYER_FLAGS_CHANGED(unit)
+  if unit == "player" then checkAFK(); changed() end
 end
 
 function H.ZONE_CHANGED_NEW_AREA()
@@ -1496,7 +1520,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(TICK_SECONDS, function() updateEnd(); pcall(checkKills) end)
+  C_Timer.NewTicker(TICK_SECONDS, function() updateEnd(); pcall(checkKills); pcall(checkAFK) end)
 end
 
 function ns.NewRun()
