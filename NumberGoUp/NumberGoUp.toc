@@ -9,6 +9,7 @@
 ## Category: Leveling
 ## X-License: MIT
 ## X-Website: https://github.com/montrimas/number-go-up-forever
+## X-Curse-Project-ID: 1844552
 
 Core.lua
 Economy.lua

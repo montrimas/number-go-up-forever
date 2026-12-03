@@ -46,7 +46,7 @@ Moderation rules this was checked against (support.curseforge.com, Moderation po
 
 ## After the project exists
 
-- Put the project ID in the toc so the CurseForge app can match installs:
+- Project ID 1844552 is in the toc (`## X-Curse-Project-ID`) so the CurseForge app can match installs:
   `## X-Curse-Project-ID: <id>` in `NumberGoUp/NumberGoUp.toc`.
 
 ## Screenshots worth taking
