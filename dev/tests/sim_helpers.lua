@@ -5,7 +5,7 @@ local function xpToLevel(level) return math.floor(1000 + level * level * 32) end
 
 function Login(reload)
   STATE.xpMax = xpToLevel(STATE.level)
-  Fire("ADDON_LOADED", "ForeverRunLog")
+  Fire("ADDON_LOADED", "NumberGoUp")
   Fire("PLAYER_ENTERING_WORLD", not reload, reload and true or false)
 end
 
@@ -195,6 +195,34 @@ function AuctionSaleMail(item, c)
   STATE.inbox[1].taken = true
   money(c)
   money(5000)
+  Fire("MAIL_CLOSED")
+  STATE.inbox = {}
+end
+
+-- collect mail like the real client does. mode:
+--   "click"   click each mail's money; the inbox refreshes before the gold arrives
+--   "openall" Open All: every mail looted, then one gold update for all of them
+--   "silent"  something we can't see takes them; inbox refresh, then gold per mail
+function CollectMail(mails, mode)
+  STATE.inbox = mails
+  Fire("MAIL_SHOW")
+  Fire("MAIL_INBOX_UPDATE")
+  if mode == "openall" then
+    local total = 0
+    for i = 1, #mails do AutoLootMailItem(1); total = total + STATE.inbox[1].money; table.remove(STATE.inbox, 1) end
+    Wait(1)
+    Fire("MAIL_INBOX_UPDATE")
+    money(total)
+  else
+    while #STATE.inbox > 0 do
+      local m = STATE.inbox[1]
+      if mode == "click" then TakeInboxMoney(1) end
+      table.remove(STATE.inbox, 1)
+      Fire("MAIL_INBOX_UPDATE")
+      money(m.money)
+      Wait(1)
+    end
+  end
   Fire("MAIL_CLOSED")
   STATE.inbox = {}
 end

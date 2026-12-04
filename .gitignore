@@ -1,2 +1,3 @@
-tests/out/
+dev/tests/out/
 __pycache__/
+dist/

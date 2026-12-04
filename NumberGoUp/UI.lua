@@ -1,10 +1,10 @@
--- Forever Run Log: in-game window
--- /runlog or the minimap button opens it. Three tabs:
+-- Number Go Up: in-game window
+-- /ngu or the minimap button opens it. Three tabs:
 --   This run  - live numbers for the current run (or a past one picked in History)
 --   History   - every run, newest first
 --   Progress  - totals, personal bests and XP per run
 --   Friends   - friends you track (their addon shares with yours in the background)
--- Plus a recap popup (/runlog recap) and a one-line share to chat (/runlog share).
+-- Plus a recap popup (/ngu recap) and a one-line share to chat (/ngu share).
 
 local _, ns = ...
 
@@ -21,7 +21,7 @@ local DIM = "|cff6f6f6f"
 local RED = "|cffeb6263"
 local GOLDTXT = "|cffffd100"
 local STAR = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:12:12:0:0|t"
-local PREFIX = "|cff66bbffRunLog|r: "
+local PREFIX = "|cff66bbffNumber Go Up|r: "
 local GREEN = "|cff66dd66"
 local SKULL = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_8:12:12:0:0|t"
 
@@ -87,11 +87,23 @@ local function short(n)
   return comma(n)
 end
 
-local function hoursOf(r) return math.max(r.playSeconds, 60) / 3600 end
+-- hours you were actually playing: AFK time left out
+local function activeSeconds(r) return math.max(0, (r.playSeconds or 0) - (r.afkSeconds or 0)) end
+local function hoursOf(r) return math.max(activeSeconds(r), 60) / 3600 end
+
+-- "per hour" only once there's enough play behind it to mean something
+local MIN_RATE_SECONDS = 15 * 60
+local function rateReady(seconds) return (seconds or 0) >= MIN_RATE_SECONDS end
+local RATE_LATER = "|cff888888per hour after 15 min|r"
+-- "13m played" or "1h 2m played (10m AFK)"
+local function playedText(r)
+  local afk = r.afkSeconds or 0
+  return duration(r.playSeconds) .. " played" .. (afk >= 60 and (" (" .. duration(afk) .. " AFK)") or "")
+end
 
 -- seconds until the next level at this run's pace, or nil
 local function timeToLevel(r)
-  if not r.live or r.playSeconds < 10 * 60 or r.xpGained <= 0 then return nil end
+  if not r.live or not rateReady(activeSeconds(r)) or r.xpGained <= 0 then return nil end
   local left = (r.endXPMax or 0) - (r.endXP or 0)
   if left <= 0 then return nil end
   return left / (r.xpGained / hoursOf(r)) * 3600
@@ -245,7 +257,7 @@ local function tile(parent, w, h)
   backdrop(f, PANEL)
   f.label = text(f, "GameFontDisableSmall")
   f.label:SetPoint("TOPLEFT", 10, -8)
-  f.value = text(f, "ForeverRunLogBig")
+  f.value = text(f, "NumberGoUpBig")
   f.value:SetPoint("TOPLEFT", f.label, "BOTTOMLEFT", 0, -3)
   f.value:SetPoint("RIGHT", -8, 0)
   f.note = text(f, "GameFontDisableSmall")
@@ -356,7 +368,7 @@ local function renderList()
 end
 
 local function buildList()
-  listPop = CreateFrame("Frame", "ForeverRunLogList", UIParent, "BackdropTemplate")
+  listPop = CreateFrame("Frame", "NumberGoUpList", UIParent, "BackdropTemplate")
   listPop:SetSize(380, 62 + LIST_ROWS * 18)
   listPop:SetFrameStrata("DIALOG")
   listPop:SetClampedToScreen(true)
@@ -368,7 +380,7 @@ local function buildList()
   listPop:SetPoint("CENTER", 0, 40)
   backdrop(listPop, BG, { 0.25, 0.25, 0.28, 1 })
   listPop:Hide()
-  tinsert(UISpecialFrames, "ForeverRunLogList")
+  tinsert(UISpecialFrames, "NumberGoUpList")
   listPop.title = text(listPop, "GameFontNormal")
   listPop.title:SetPoint("TOPLEFT", PAD, -12)
   local close = CreateFrame("Button", nil, listPop, "UIPanelCloseButton")
@@ -470,9 +482,10 @@ local function buildRunPage(p)
     if armed[self] and time() - armed[self] < 4 then
       armed[self] = nil
       local runs = ns.GetRuns()
-      local i = state.viewIndex or #runs
-      if ns.MergeWithPrevious(runs[i]) then
-        if state.viewIndex then state.viewIndex = state.viewIndex - 1 end
+      local i = state.viewIndex or ns.LiveIndex(runs)
+      local _, j = ns.PreviousOwnRun(runs, i)
+      if j and ns.MergeWithPrevious(runs[i]) then
+        if state.viewIndex then state.viewIndex = j end
         print(PREFIX .. "merged with the previous run.")
       end
       ns.Refresh()
@@ -487,7 +500,7 @@ local function buildRunPage(p)
   end)
   p.merge:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(unpack(LINE)); GameTooltip:Hide() end)
 
-  p.level = text(p, "ForeverRunLogBig")
+  p.level = text(p, "NumberGoUpBig")
   p.level:SetPoint("TOPLEFT", 0, -46)
   p.levelNote = text(p, "GameFontHighlightSmall")
   p.levelNote:SetPoint("LEFT", p.level, "RIGHT", 10, -1)
@@ -654,7 +667,7 @@ local function renderRun(p, r, isPast, runs, index)
 
   p.shownRun = r
   if not p.nameEdit:IsShown() then p.rename:Show() end
-  local prev = runs and index and runs[index - 1]
+  local prev = runs and index and ns.PreviousOwnRun(runs, index)
   p.merge:SetShown(prev ~= nil)
   if prev then
     p.merge.tip = { "Merge with previous", "Joins this run with the run from " .. day(prev.start) .. ", " .. clock(prev.start) ..
@@ -670,12 +683,13 @@ local function renderRun(p, r, isPast, runs, index)
   if r.logins > 1 then extra[#extra + 1] = r.logins .. " logins" end
   if r.reloads > 0 then extra[#extra + 1] = r.reloads .. (r.reloads == 1 and " reload" or " reloads") end
   if r.crashed then extra[#extra + 1] = "ended without logout" end
+  if ns.IsMultiProfile() and r.ownerName then table.insert(extra, 1, r.ownerName) end
   local with = withNames(r, 3)
   if with ~= "" then extra[#extra + 1] = GREEN .. "with " .. with .. "|r" end
   local news = (runs and index) and ns.NewBests(runs, index) or {}
   if #news > 0 then extra[#extra + 1] = GOLDTXT .. "new best: " .. bestNames(news) .. "|r" end
   p.head:SetText(r.note or (r.live and "This run" or "Run from " .. day(r.start)))
-  p.sub:SetText(when .. "  ·  " .. duration(r.playSeconds) .. " played" ..
+  p.sub:SetText(when .. "  ·  " .. playedText(r) ..
     (#extra > 0 and ("  ·  " .. table.concat(extra, ", ")) or ""))
 
   -- level + bar
@@ -708,11 +722,12 @@ local function renderRun(p, r, isPast, runs, index)
   local other = math.max(0, r.xpGained - r.xpFromKills - r.xpFromQuests)
   local net = r.endMoney - r.startMoney
   local t = p.tiles
-  t[1]:Set("XP gained", comma(r.xpGained), comma(r.xpGained / hours) .. " per hour", ttl and {
+  local ready = rateReady(activeSeconds(r))
+  t[1]:Set("XP gained", comma(r.xpGained), ready and (comma(r.xpGained / hours) .. " per hour") or RATE_LATER, ttl and {
     "XP", comma(r.xpGained / hours) .. " XP per hour this run",
     "Next level in about " .. duration(ttl) .. " at this pace",
   } or nil)
-  t[2]:Set("Gold", coins(net, true), coins(net / hours, true) .. " per hour", {
+  t[2]:Set("Gold", coins(net, true), ready and (coins(net / hours, true) .. " per hour") or RATE_LATER, {
     "Gold this run",
     "Looted: " .. coins(r.moneyLooted),
     "Quest rewards: " .. coins(r.moneyFromQuests),
@@ -812,6 +827,7 @@ local function renderHistory(p, runs)
   local pagesN = math.max(1, math.ceil(#runs / HISTORY_ROWS))
   state.historyPage = math.min(math.max(1, state.historyPage), pagesN)
   local first = #runs - (state.historyPage - 1) * HISTORY_ROWS -- newest first
+  local multi = ns.IsMultiProfile()
   local held = {} -- run index -> records it currently holds
   local bests = ns.GetBests(runs)
   for _, b in ipairs(ns.BESTS) do
@@ -828,6 +844,7 @@ local function renderHistory(p, runs)
         (held[idx] and (" " .. STAR) or ""))
       local tip = {}
       if r.note then tip[#tip + 1] = r.note .. GREY .. "  " .. day(r.start) .. ", " .. clock(r.start) .. "|r" end
+      if multi and r.ownerName then tip[#tip + 1] = r.ownerName end
       local with = withNames(r)
       if with ~= "" then tip[#tip + 1] = GREEN .. "With " .. with .. "|r" end
       for _, d in ipairs(r.dungeons or {}) do tip[#tip + 1] = SKULL .. " " .. d.name end
@@ -928,18 +945,35 @@ local function renderProgress(p, runs)
   end
   local first, last = runs[1], runs[#runs]
   local played, xp, kills, won, lost, quests, deaths, pk, pd = 0, 0, 0, 0, 0, 0, 0, 0, 0
+  local active = 0
   for _, r in ipairs(runs) do
     played, xp, kills = played + r.playSeconds, xp + r.xpGained, kills + r.kills
+    active = active + activeSeconds(r)
     won, lost, quests, deaths = won + r.duelsWon, lost + r.duelsLost, quests + r.quests, deaths + r.deaths
     pk, pd = pk + r.pvpKills, pd + r.pvpDeaths
   end
-  p.sub:SetText(((c and (c.fullName or c.name)) or "") .. "  ·  since " .. day(first.start) .. " " .. date("%Y", first.start))
+  local multi = ns.IsMultiProfile()
+  p.sub:SetText((multi and ns.ProfileName() or ((c and (c.fullName or c.name)) or "")) .. "  ·  since " .. day(first.start) .. " " .. date("%Y", first.start))
   local t = p.tiles
-  t[1]:Set("Level", first.startLevel .. " -> " .. last.endLevel,
-    string.format("%.2f levels gained", levelFrac(last.endLevel, last.endXP, last.endXPMax) - levelFrac(first.startLevel, first.startXP, first.startXPMax)))
+  if multi then
+    -- several characters: levels gained added up, highest level now
+    local firstOf, lastOf, gained, top, n = {}, {}, 0, 0, 0
+    for _, r in ipairs(runs) do firstOf[r.owner] = firstOf[r.owner] or r; lastOf[r.owner] = r end
+    for o, a in pairs(firstOf) do
+      local z = lastOf[o]
+      n = n + 1
+      gained = gained + levelFrac(z.endLevel, z.endXP, z.endXPMax) - levelFrac(a.startLevel, a.startXP, a.startXPMax)
+      top = math.max(top, z.endLevel or 0)
+    end
+    t[1]:Set("Characters", n .. "  ·  top level " .. top, string.format("%.2f levels gained", gained))
+  else
+    t[1]:Set("Level", first.startLevel .. " -> " .. last.endLevel,
+      string.format("%.2f levels gained", levelFrac(last.endLevel, last.endXP, last.endXPMax) - levelFrac(first.startLevel, first.startXP, first.startXPMax)))
+  end
   t[2]:Set("Played", duration(played), #runs .. " runs, " .. duration(played / #runs) .. " average")
-  t[3]:Set("XP gained", comma(xp), comma(xp / math.max(played / 3600, 1 / 60)) .. " per hour")
-  t[4]:Set("Gold", coins(last.endMoney - first.startMoney, true), "now " .. coins(last.endMoney))
+  t[3]:Set("XP gained", comma(xp), rateReady(active) and (comma(xp / math.max(active / 3600, 1 / 60)) .. " per hour") or RATE_LATER)
+  local m0, m1 = ns.ProfileMoney(runs)
+  t[4]:Set("Gold", coins(m1 - m0, true), "now " .. coins(m1))
   t[5]:Set("Mobs killed", comma(kills), quests .. " quests  ·  " .. deaths .. " deaths")
   t[6]:Set("Player kills", comma(pk), pd .. (pd == 1 and " death" or " deaths") .. " to players" ..
     ((won + lost) > 0 and ("  ·  duels " .. won .. "/" .. (won + lost)) or ""))
@@ -1406,14 +1440,32 @@ local function renderPvp(p, runs)
   local unnamed = r.pvpKills
   for _, c in pairs(r.victims or {}) do unnamed = unnamed - c end
   if unnamed > 0 then rows[#rows + 1] = { left = "Unnamed kills", right = tostring(unnamed),
-    tip = { "Unnamed kills", "Counted by the game's honor counter, but chat didn't say who (battlegrounds)." } } end
+    tip = { "Unnamed kills", "Counted by the game's honor counter, but chat didn't say who and you hadn't targeted or seen them." } } end
   p.rivals:Fill("Rivals", rows, "No fights yet.")
 
   -- fight log, newest first
   local log = {}
-  for i = #fights, 1, -1 do
+  local i = #fights
+  while i >= 1 do
     local f = fights[i]
-    local who = classColor(f.class) .. (f.name == "?" and "someone" or f.name) .. "|r" .. (f.level and (GREY .. " " .. f.level .. "|r") or "")
+    -- back-to-back kills nobody could name: one line ("killed 3 unknown players")
+    local n, j = 0, i
+    while j >= 1 and fights[j].kind == "kill" and fights[j].name == "?" and fights[j].zone == f.zone do
+      n, j = n + 1, j - 1
+    end
+    if n >= 2 then
+      local oldest = fights[j + 1]
+      log[#log + 1] = {
+        left = "|cff66dd66killed|r " .. n .. " unknown players",
+        right = GREY .. (f.zone or "") .. "  " .. date("%d/%m %H:%M", f.t) .. "|r",
+        tip = { "Killed " .. n .. " players",
+          day(oldest.t) .. ", " .. clock(oldest.t) .. " - " .. clock(f.t) .. (f.zone and ("  ·  " .. f.zone) or ""),
+          DIM .. "The game counted these honorable kills but didn't say who, and you hadn't targeted or seen them.|r" },
+      }
+      i = j
+    else
+    i = i - 1
+    local who = classColor(f.class) .. (f.name == "?" and "an unknown player" or f.name) .. "|r" .. (f.level and (GREY .. " " .. f.level .. "|r") or "")
     local tip = { (f.kind == "kill" and "Killed " or "Killed by ") .. (f.name == "?" and "someone" or f.name),
       day(f.t) .. ", " .. clock(f.t) .. (f.zone and ("  ·  " .. f.zone) or "") }
     local bits = {}
@@ -1436,6 +1488,7 @@ local function renderPvp(p, runs)
       right = GREY .. (f.zone or "") .. "  " .. date("%d/%m %H:%M", f.t) .. "|r",
       tip = tip,
     }
+    end
   end
   p.log:Fill("Fight log", log, "No fights logged yet.")
 
@@ -1508,13 +1561,13 @@ local function econScope(runs)
       all.moneyLooted = all.moneyLooted + r.moneyLooted
       all.moneyFromQuests = all.moneyFromQuests + r.moneyFromQuests
       all.playSeconds = all.playSeconds + r.playSeconds
+      all.afkSeconds = (all.afkSeconds or 0) + (r.afkSeconds or 0)
       if r.econTracked and not all.since then all.since = r.start end
     end
-    all.startMoney = runs[1] and runs[1].startMoney or 0
-    all.endMoney = runs[#runs] and runs[#runs].endMoney or 0
+    all.startMoney, all.endMoney = ns.ProfileMoney(runs)
     return all
   end
-  local i = state.viewIndex or #runs
+  local i = state.viewIndex or ns.LiveIndex(runs)
   return runs[i]
 end
 
@@ -1576,17 +1629,18 @@ local function renderEconomy(p, runs)
     return
   end
   if state.econAll then
-    p.sub:SetText("All runs  ·  " .. duration(r.playSeconds) .. " played" ..
+    p.sub:SetText("All runs  ·  " .. playedText(r) ..
       (r.since and ("  ·  sorted since " .. day(r.since)) or "  ·  sorting starts with this version"))
   else
-    p.sub:SetText((r.live and "This run" or ("Run from " .. day(r.start))) .. "  ·  " .. duration(r.playSeconds) .. " played" ..
+    p.sub:SetText((r.live and "This run" or ("Run from " .. day(r.start))) .. "  ·  " .. playedText(r) ..
       (r.econTracked and "" or "  ·  from before economy tracking"))
   end
 
   local sum = ns.EconSummary(r)
-  local hours = math.max(r.playSeconds, 60) / 3600
-  p.tiles[1]:Set("Earned", "|cff66dd66" .. coins(sum.totalIn) .. "|r", coins(sum.totalIn / hours) .. " per hour")
-  p.tiles[2]:Set("Spent", RED .. coins(sum.totalOut) .. "|r", coins(sum.totalOut / hours) .. " per hour")
+  local hours = hoursOf(r)
+  local ready = rateReady(activeSeconds(r))
+  p.tiles[1]:Set("Earned", "|cff66dd66" .. coins(sum.totalIn) .. "|r", ready and (coins(sum.totalIn / hours) .. " per hour") or RATE_LATER)
+  p.tiles[2]:Set("Spent", RED .. coins(sum.totalOut) .. "|r", ready and (coins(sum.totalOut / hours) .. " per hour") or RATE_LATER)
   p.tiles[3]:Set("Net", coins(sum.net, true), "now " .. coins(r.endMoney) .. " on hand")
 
   p.ins:Fill("Money in", moneyRows(sum.ins, sum.totalIn), "Nothing earned yet.")
@@ -1785,7 +1839,7 @@ local function buildFriendsPage(p)
   p.empty:SetWordWrap(true)
   p.empty:SetWidth(W - 2 * PAD)
   p.empty:SetText("You're not tracking anyone yet. Click + Add friend and pick someone.\n\n" ..
-    "They need Forever Run Log too. Your addons swap progress in the background\nwhenever you're both online.")
+    "They need Number Go Up too. Your addons swap progress in the background\nwhenever you're both online.")
 
   p.rows = {}
   for i = 1, FRIEND_ROWS do
@@ -1937,7 +1991,7 @@ local function renderFriendDetail(p, f)
   det.together:Fill("You and " .. f.name, togetherRows, "Not grouped yet (counts from " .. math.floor(ns.TogetherSeconds() / 60) .. " min).")
 
   if not d then
-    det.sub:SetText(f.declined and "They turned sharing off." or "No data yet. They need Forever Run Log and to be online.")
+    det.sub:SetText(f.declined and "They turned sharing off." or "No data yet. They need Number Go Up and to be online.")
     for _, t in ipairs(det.tiles) do t:Hide() end
     for _, r in ipairs(det.rows) do r:Hide() end
     det.noRuns:SetText("")
@@ -2003,7 +2057,7 @@ end
 
 local toast
 do
-  local f = CreateFont("ForeverRunLogToastFont")
+  local f = CreateFont("NumberGoUpToastFont")
   f:SetFontObject(GameFontNormalLarge)
   local path = GameFontNormalLarge and GameFontNormalLarge:GetFont()
   if path then f:SetFont(path, 26, "OUTLINE") end
@@ -2039,7 +2093,7 @@ local TOAST_SOUNDS = {
 }
 
 local function playToastSound(key)
-  key = key or ForeverRunLogDB.settings.toastSound or "warning"
+  key = key or NumberGoUpDB.settings.toastSound or "warning"
   local entry
   for _, snd in ipairs(TOAST_SOUNDS) do if snd[1] == key then entry = snd end end
   entry = entry or TOAST_SOUNDS[3] -- older saved choices fall back to the default, PvP warning
@@ -2059,15 +2113,15 @@ local function playToastSound(key)
 end
 
 local function showToast(main, sub, r, g, b, sound)
-  if ForeverRunLogDB.settings.noToasts then return end
+  if NumberGoUpDB.settings.noToasts then return end
   if sound then playToastSound() end
   if not toast then
-    toast = CreateFrame("Frame", "ForeverRunLogToast", UIParent)
+    toast = CreateFrame("Frame", "NumberGoUpToast", UIParent)
     toast:SetSize(600, 60)
     toast:SetPoint("TOP", UIParent, "TOP", 0, -170)
     toast:SetFrameStrata("HIGH")
     toast:EnableMouse(false)
-    toast.main = text(toast, "ForeverRunLogToastFont", "CENTER")
+    toast.main = text(toast, "NumberGoUpToastFont", "CENTER")
     toast.main:SetPoint("TOP")
     toast.main:SetWidth(600)
     toast.sub = text(toast, "GameFontHighlight", "CENTER")
@@ -2100,7 +2154,7 @@ function ns.OnFight(f)
   local sub = who .. (#bits > 0 and ("  ·  " .. table.concat(bits, " ")) or "")
 
   if f.kind == "death" then
-    if f.name == "?" or ForeverRunLogDB.settings.noDeathToasts then return end
+    if f.name == "?" or NumberGoUpDB.settings.noDeathToasts then return end
     local n = 0
     for _, x in ipairs(all) do if x.kind == "death" and x.name == f.name then n = n + 1 end end
     if n >= 2 then showToast(f.name .. " has killed you " .. n .. " times", "Time for revenge?", 0.92, 0.38, 0.39, true) end
@@ -2121,6 +2175,20 @@ function ns.OnFight(f)
   end
   local total = 0
   for _, r in ipairs(ns.GetRuns()) do total = total + r.pvpKills end
+  -- the game's lifetime honorable kills include ones from before the addon;
+  -- add the no-honor kills we logged (the game doesn't count those)
+  local lifetime = ns.LifetimeHK and ns.LifetimeHK()
+  local older = false
+  if type(lifetime) == "number" then
+    local grey, honorable = 0, 0
+    for _, x in ipairs(all) do
+      if x.kind == "kill" then
+        if x.honorable then honorable = honorable + 1 else grey = grey + 1 end
+      end
+    end
+    older = lifetime > honorable -- kills we never saw: "first Rogue" may not be true
+    total = math.max(total, lifetime + grey)
+  end
 
   local main
   if f.revenge then
@@ -2129,17 +2197,16 @@ function ns.OnFight(f)
     main = "Kill streak: " .. streak .. "!"
   elseif milestone(total) then
     main = ordinal(total) .. " player kill!"
-  elseif f.class and classN == 1 then
+  elseif f.class and classN == 1 and not older then
     main = "First " .. className(f.class) .. " killed!"
   elseif f.class and milestone(classN) then
     main = classN .. " " .. plural(className(f.class), classN) .. " killed"
-  elseif f.race and (raceN == 1 or milestone(raceN)) then
+  elseif f.race and ((raceN == 1 and not older) or milestone(raceN)) then
     main = raceN == 1 and ("First " .. f.race .. " killed!") or (raceN .. " " .. plural(f.race, raceN) .. " killed in total")
-  elseif nameN >= 2 then
+  elseif f.name ~= "?" and (nameN == 3 or nameN == 5 or nameN == 10 or (nameN > 10 and nameN % 10 == 0)) then
     main = who .. " killed again (" .. ordinal(nameN) .. " time)"
-  else
-    main = "Player kill #" .. total
   end
+  if not main then return end -- an ordinary kill: counted and logged, no message
   local sound = true
   -- a second fact for the small line
   if f.class and classN > 1 and not main:find(className(f.class), 1, true) then
@@ -2161,7 +2228,7 @@ local TOAST_SAMPLES = {
   { "10 Rogues killed", "Stabby  ·  47 Human Rogue" },
   { "25 Gnomes killed in total", "Tinker Tim  ·  43 Gnome Mage" },
   { "Sneaky Pete killed again (3rd time)", "Sneaky Pete  ·  45 Human Rogue  ·  12 Rogues so far" },
-  { "Player kill #37", "Random Guy  ·  44 Dwarf Hunter" },
+  { "Random Guy killed again (5th time)", "Random Guy  ·  44 Dwarf Hunter" },
 }
 
 local function checkbox(parent, label, get, set, tip)
@@ -2214,8 +2281,112 @@ local function chooser(parent, label, choices, get, set, tip)
   return f
 end
 
+-- editor for one of your own profiles: name, characters, delete
+local profEdit
+local PROF_ROWS = 10
+
+local function renderProfEdit()
+  if not (profEdit and profEdit:IsShown()) then return end
+  local id = profEdit.id
+  local pr = ns.GetProfile(id)
+  if not pr then profEdit:Hide(); return end
+  if not profEdit.name:HasFocus() then profEdit.name:SetText(pr.name or "") end
+  local list = ns.CharacterList()
+  for i, row in ipairs(profEdit.rows) do
+    local c = list[i]
+    if c then
+      row.key = c.key
+      row.label:SetText(c.label .. (c.current and (GREY .. "  (you)|r") or ""))
+      row:Update()
+      row:Show()
+    else
+      row:Hide()
+    end
+  end
+  profEdit.more:SetText(#list > PROF_ROWS and ("+" .. (#list - PROF_ROWS) .. " more characters not shown") or "")
+  if not (armed[profEdit.delete] and time() - armed[profEdit.delete] < 4) then
+    armed[profEdit.delete] = nil
+    profEdit.delete.label:SetText("Delete profile")
+  end
+end
+
+local function buildProfEdit(anchor)
+  profEdit = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+  profEdit:SetSize(320, 96 + PROF_ROWS * 24)
+  profEdit:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -4)
+  profEdit:SetFrameStrata("DIALOG")
+  profEdit:EnableMouse(true)
+  backdrop(profEdit, BG, { 0.35, 0.35, 0.4, 1 })
+  profEdit:Hide()
+
+  local nl = text(profEdit, "GameFontNormalSmall")
+  nl:SetPoint("TOPLEFT", 12, -14)
+  nl:SetText("Name")
+  local eb = CreateFrame("EditBox", nil, profEdit, "BackdropTemplate")
+  eb:SetSize(240, 20)
+  eb:SetPoint("TOPLEFT", 60, -10)
+  backdrop(eb, PANEL)
+  eb:SetFontObject(GameFontHighlightSmall)
+  eb:SetTextInsets(6, 6, 0, 0)
+  eb:SetAutoFocus(false)
+  eb:SetMaxLetters(32)
+  eb:SetScript("OnEnterPressed", function(self) ns.RenameProfile(profEdit.id, self:GetText()); self:ClearFocus(); ns.Refresh() end)
+  eb:SetScript("OnEditFocusLost", function(self) ns.RenameProfile(profEdit.id, self:GetText()); ns.Refresh() end)
+  eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  profEdit.name = eb
+
+  local h = text(profEdit, "GameFontNormalSmall")
+  h:SetPoint("TOPLEFT", 12, -42)
+  h:SetText("Characters added up in this profile")
+
+  profEdit.rows = {}
+  for i = 1, PROF_ROWS do
+    local row
+    row = checkbox(profEdit, "",
+      function() local pr = ns.GetProfile(profEdit.id); return pr and pr.chars and row.key and pr.chars[row.key] end,
+      function(v) ns.SetProfileChar(profEdit.id, row.key, v); renderProfEdit() end)
+    row:SetPoint("TOPLEFT", 14, -62 - (i - 1) * 24)
+    profEdit.rows[i] = row
+  end
+  profEdit.more = text(profEdit, "GameFontDisableSmall")
+  profEdit.more:SetPoint("BOTTOMLEFT", 12, 40)
+
+  local del = button(profEdit, "Delete profile", 120, 22)
+  del:SetPoint("BOTTOMLEFT", 10, 10)
+  del:SetScript("OnClick", function(self)
+    if armed[self] and time() - armed[self] < 4 then
+      armed[self] = nil
+      ns.DeleteProfile(profEdit.id)
+      profEdit:Hide()
+      print(PREFIX .. "profile deleted. Your runs are still there.")
+      ns.Refresh()
+    else
+      armed[self] = time()
+      self.label:SetText("Click again")
+    end
+  end)
+  del:SetScript("OnEnter", function(self)
+    self:SetBackdropBorderColor(0.45, 0.45, 0.5, 1)
+    textTooltip(self, { "Delete profile", "Only the profile goes. Every character keeps its runs.", "Click twice." })
+  end)
+  del:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(unpack(LINE)); GameTooltip:Hide() end)
+  profEdit.delete = del
+
+  local done = button(profEdit, "Done", 70, 22)
+  done:SetPoint("BOTTOMRIGHT", -10, 10)
+  done:SetScript("OnClick", function() profEdit:Hide() end)
+end
+
+local function openProfEdit(anchor, id)
+  if not profEdit then buildProfEdit(anchor) end
+  if profEdit:IsShown() and profEdit.id == id then profEdit:Hide(); return end
+  profEdit.id = id
+  profEdit:Show()
+  renderProfEdit()
+end
+
 local function buildSettingsPage(p)
-  local st = function() return ForeverRunLogDB.settings end
+  local st = function() return NumberGoUpDB.settings end
   p.head = text(p, "GameFontHighlightLarge")
   p.head:SetPoint("TOPLEFT", 0, -1)
   p.head:SetText("Settings")
@@ -2235,6 +2406,40 @@ local function buildSettingsPage(p)
     y = y - 30
     return c
   end
+
+  section("Stats profile")
+  p.profChoices = {}
+  local prof = add(chooser(p, "Show stats for", p.profChoices,
+    function() return ns.ActiveProfile() end,
+    function(v) ns.SetProfile(v); if profEdit then profEdit:Hide() end end,
+    "This character: only the character you're on. Whole account: all your characters added up. " ..
+    "Or make your own profile and pick which characters it adds up. Each character remembers its choice. " ..
+    "Runs are always saved per character, and friends only ever see the character you're on."))
+  local newBtn = button(p, "New", 56, 22)
+  newBtn:SetPoint("LEFT", prof.button, "RIGHT", 8, 0)
+  newBtn:SetScript("OnClick", function(self)
+    local id = ns.NewProfile()
+    if id then openProfEdit(p.profEditBtn, id) end
+    ns.Refresh()
+  end)
+  newBtn:SetScript("OnEnter", function(self)
+    self:SetBackdropBorderColor(0.45, 0.45, 0.5, 1)
+    textTooltip(self, { "New profile", "Starts with the character you're on. Tick more characters to add them up." })
+  end)
+  newBtn:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(unpack(LINE)); GameTooltip:Hide() end)
+  local editBtn = button(p, "Edit", 56, 22)
+  editBtn:SetPoint("LEFT", newBtn, "RIGHT", 6, 0)
+  editBtn:SetScript("OnClick", function(self)
+    local id = ns.ActiveProfile()
+    if ns.GetProfile(id) then openProfEdit(self, id) end
+  end)
+  editBtn:SetScript("OnEnter", function(self)
+    self:SetBackdropBorderColor(0.45, 0.45, 0.5, 1)
+    textTooltip(self, { "Edit profile", "Rename it, pick its characters or delete it. Only for profiles you made." })
+  end)
+  editBtn:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(unpack(LINE)); GameTooltip:Hide() end)
+  p.profEditBtn = editBtn
+  p.profEditBtnUpdate = function() setEnabled(editBtn, ns.GetProfile(ns.ActiveProfile()) ~= nil) end
 
   section("Messages")
   local toastBox = add(checkbox(p, "Show a message on screen when you kill a player",
@@ -2272,7 +2477,7 @@ local function buildSettingsPage(p)
   add(chooser(p, "The Share button posts to", {
     { nil, "Group, else guild" }, { "guild", "Guild" }, { "party", "Party" }, { "say", "Say" },
   }, function() return st().shareChannel end, function(v) st().shareChannel = v end,
-    "Where the Share button and /runlog share post your run."))
+    "Where the Share button and /ngu share post your run."))
   add(chooser(p, "Count as playing together after", {
     { 15, "15 min in a group" }, { 30, "30 min in a group" }, { 60, "1 h in a group" }, { 90, "1 h 30 min" }, { 120, "2 h in a group" },
   }, function() return st().togetherMinutes or 60 end, function(v) st().togetherMinutes = v end,
@@ -2303,12 +2508,22 @@ local function buildSettingsPage(p)
   end)
   local tips = button(row, "Show what's new again", 160, 22)
   tips:SetPoint("LEFT", reset, "RIGHT", 8, 0)
-  tips:SetScript("OnClick", function() SlashCmdList.FOREVERRUNLOG("whatsnew") end)
+  tips:SetScript("OnClick", function() SlashCmdList.NUMBERGOUP("whatsnew") end)
 end
 
 local function renderSettings(p)
-  p.sub:SetText("Forever Run Log v" .. ns.VERSION .. "  ·  saved per account")
+  p.sub:SetText("Number Go Up v" .. ns.VERSION .. "  ·  saved per account")
+  -- refill the profile choices in place (the chooser holds this table)
+  for k in pairs(p.profChoices) do p.profChoices[k] = nil end
+  local nChars = #ns.CharacterList()
+  for _, pr in ipairs(ns.Profiles()) do
+    local label = pr.name
+    if pr.id == "account" then label = label .. " (" .. nChars .. ")" end
+    p.profChoices[#p.profChoices + 1] = { pr.id, label }
+  end
+  p.profEditBtnUpdate()
   for _, c in ipairs(p.controls) do if c.Update then c:Update() end end
+  renderProfEdit()
 end
 
 ---------------------------------------------------------------------------
@@ -2317,6 +2532,14 @@ end
 
 -- newest version first; tab = the tab the tip points at
 ns.WHATS_NEW = {
+  ["1.0.0"] = {
+    { tab = "run", title = "Forever Run Log is now Number Go Up",
+      text = "Same addon, new name. Your runs, friends and settings came along. Open it with /ngu " ..
+             "(/runlog still works). The old Forever Run Log is turned off; you can delete its folder." },
+    { tab = "settings", title = "New: stats profiles",
+      text = "In Settings, \"Show stats for\" switches between this character, your whole account, or a profile " ..
+             "you make with the characters you pick. Runs are still saved per character." },
+  },
   ["0.10.0"] = {
     { tab = "settings", title = "New: settings",
       text = "The gear button opens Settings: turn kill messages, chat summaries, sharing and the minimap button " ..
@@ -2327,7 +2550,7 @@ ns.WHATS_NEW = {
     { tab = "pvp", title = "New: PvP page",
       text = "Every player you kill or die to, with class, level, guild and zone. K/D by class as a chart, " ..
              "your nemesis, favourite victim and rival, kill streaks, revenge kills, where you fight and your duel record. " ..
-             "Each kill also pops a short message on screen (/runlog toasts turns them off)." },
+             "Each kill also pops a short message on screen (/ngu toasts turns them off)." },
   },
   ["0.8.0"] = {
     { tab = "run", title = "New: sidebar and resizing",
@@ -2352,7 +2575,7 @@ ns.WHATS_NEW = {
 
 local tip, tipQueue = nil, {}
 
-local function seen() return ForeverRunLogDB.settings.whatsNewSeen end
+local function seen() return NumberGoUpDB.settings.whatsNewSeen end
 
 -- "0.10.0" > "0.9.2"
 local function newer(a, b)
@@ -2385,7 +2608,7 @@ end
 -- tabs with a NEW label: listed for this version and not opened yet
 local function newTabs()
   local out = {}
-  local st = ForeverRunLogDB.settings
+  local st = NumberGoUpDB.settings
   local base = st.whatsNewBase
   if st.whatsNewVisitedFor ~= ns.VERSION then base = seen() end
   for v, list in pairs(ns.WHATS_NEW) do
@@ -2397,7 +2620,7 @@ local function newTabs()
 end
 
 local function markVisited(tab)
-  local st = ForeverRunLogDB.settings
+  local st = NumberGoUpDB.settings
   if st.whatsNewVisitedFor ~= ns.VERSION then
     -- remember which version the NEW labels count from
     st.whatsNewVisited, st.whatsNewVisitedFor, st.whatsNewBase = {}, ns.VERSION, seen()
@@ -2407,7 +2630,7 @@ end
 
 local function updateBadges()
   local fresh = newTabs()
-  local st = ForeverRunLogDB.settings
+  local st = NumberGoUpDB.settings
   for key, b in pairs(tabs) do
     if b.newBadge then
       local visited = st.whatsNewVisitedFor == ns.VERSION and st.whatsNewVisited and st.whatsNewVisited[key]
@@ -2420,7 +2643,7 @@ local function showNextTip()
   local t = table.remove(tipQueue, 1)
   if not t then
     if tip then tip:Hide() end
-    ForeverRunLogDB.settings.whatsNewSeen = ns.VERSION
+    NumberGoUpDB.settings.whatsNewSeen = ns.VERSION
     return
   end
   if not tip then
@@ -2460,11 +2683,26 @@ local function showNextTip()
   tip:Show()
 end
 
+-- shown once to new users instead of the what's-new tips
+local WELCOME = {
+  { tab = "run", title = "Welcome to Number Go Up",
+    text = "Every time you play is a run. This page shows the one you're in; History, Progress and the rest " ..
+           "are in this sidebar. Hover anything for details, and find the options under the gear at the top." },
+}
+
 -- start the tour the first time the window opens on a new version
 local function maybeTour()
-  if seen() == ns.VERSION or (tip and tip:IsShown()) then return end
+  if tip and tip:IsShown() then return end
+  if NumberGoUpDB.settings.welcomePending then
+    NumberGoUpDB.settings.welcomePending = nil
+    NumberGoUpDB.settings.whatsNewSeen = ns.VERSION
+    tipQueue = { WELCOME[1] }
+    showNextTip()
+    return
+  end
+  if seen() == ns.VERSION then return end
   tipQueue = pendingTips()
-  if #tipQueue == 0 then ForeverRunLogDB.settings.whatsNewSeen = ns.VERSION; return end
+  if #tipQueue == 0 then NumberGoUpDB.settings.whatsNewSeen = ns.VERSION; return end
   showNextTip()
 end
 
@@ -2474,18 +2712,18 @@ end
 
 local function savePosition()
   local point, _, rel, x, y = frame:GetPoint()
-  ForeverRunLogDB.settings.window = { point, rel, x, y }
+  NumberGoUpDB.settings.window = { point, rel, x, y }
 end
 
 local function build()
-  local big = CreateFont("ForeverRunLogBig")
+  local big = CreateFont("NumberGoUpBig")
   big:SetFontObject(GameFontHighlightLarge)
   local path, _, flags = GameFontHighlightLarge:GetFont()
   if path then big:SetFont(path, 20, flags or "") end
 
-  frame = CreateFrame("Frame", "ForeverRunLogFrame", UIParent, "BackdropTemplate")
+  frame = CreateFrame("Frame", "NumberGoUpFrame", UIParent, "BackdropTemplate")
   frame:SetSize(W + SIDE, H)
-  frame:SetScale(ForeverRunLogDB.settings.scale or 1)
+  frame:SetScale(NumberGoUpDB.settings.scale or 1)
   frame:SetFrameStrata("HIGH")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
@@ -2494,14 +2732,14 @@ local function build()
   frame:SetScript("OnDragStart", frame.StartMoving)
   frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); savePosition() end)
   backdrop(frame, BG, { 0.25, 0.25, 0.28, 1 })
-  local pos = ForeverRunLogDB.settings.window
+  local pos = NumberGoUpDB.settings.window
   if pos then frame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else frame:SetPoint("CENTER") end
   frame:Hide()
-  tinsert(UISpecialFrames, "ForeverRunLogFrame") -- Esc closes it
+  tinsert(UISpecialFrames, "NumberGoUpFrame") -- Esc closes it
 
   local title = text(frame, "GameFontNormal")
   title:SetPoint("TOPLEFT", PAD, -12)
-  title:SetText("Forever Run Log")
+  title:SetText("Number Go Up")
   local ver = text(frame, "GameFontDisableSmall")
   ver:SetPoint("LEFT", title, "RIGHT", 6, -1)
   ver:SetText("v" .. ns.VERSION)
@@ -2520,14 +2758,14 @@ local function build()
   -- quick actions; they act on the run you're looking at
   local function shownRun()
     local runs = ns.GetRuns()
-    local i = (state.tab == "run" and state.viewIndex) or #runs
+    local i = (state.tab == "run" and state.viewIndex) or ns.LiveIndex(runs)
     return runs, i
   end
   local acts = {
     { "New run", function(b)
       if armed[b] and time() - armed[b] < 4 then
         armed[b] = nil
-        SlashCmdList.FOREVERRUNLOG("new")
+        SlashCmdList.NUMBERGOUP("new")
       else
         armed[b] = time()
         b.label:SetText("Sure?")
@@ -2647,7 +2885,7 @@ local function build()
     frame:SetScale(1)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * s0, t * s0)
-    ForeverRunLogDB.settings.scale = 1
+    NumberGoUpDB.settings.scale = 1
     savePosition()
   end)
   grip:SetScript("OnMouseDown", function(self, btn)
@@ -2668,7 +2906,7 @@ local function build()
   end)
   grip:SetScript("OnMouseUp", function(self)
     self:SetScript("OnUpdate", nil)
-    ForeverRunLogDB.settings.scale = frame:GetScale()
+    NumberGoUpDB.settings.scale = frame:GetScale()
     savePosition()
   end)
   buildRunPage(pages.run)
@@ -2705,7 +2943,7 @@ function ns.Refresh()
   err = tostring(err)
   frame.err:SetText(RED .. "Something broke: " .. err .. "|r")
   frame.err:Show()
-  if ForeverRunLogDB then ForeverRunLogDB.lastError = err .. " (window, " .. tostring(state.tab) .. ")" end
+  if NumberGoUpDB then NumberGoUpDB.lastError = err .. " (window, " .. tostring(state.tab) .. ")" end
   if err ~= lastShownError then
     lastShownError = err
     print(PREFIX .. RED .. "error on the " .. tostring(state.tab) .. " tab:|r " .. err)
@@ -2714,7 +2952,8 @@ end
 
 draw = function()
   local c = ns.GetCharacter()
-  frame.charText:SetText(c and ((c.fullName or c.name or "") .. (c.class and ("  ·  " .. c.class) or "")) or "")
+  local prof = ns.ActiveProfile() ~= "char" and ("  ·  " .. "|cff66bbff" .. ns.ProfileName() .. "|r") or ""
+  frame.charText:SetText(c and ((c.fullName or c.name or "") .. (c.class and ("  ·  " .. c.class) or "") .. prof) or "")
   for key, b in pairs(tabs) do
     local on = key == state.tab
     b:SetBackdropColor(on and 0.16 or PANEL[1], on and 0.24 or PANEL[2], on and 0.34 or PANEL[3], 1)
@@ -2725,7 +2964,7 @@ draw = function()
   end
   if state.tab == "run" then
     local runs = ns.GetRuns()
-    local i = state.viewIndex or #runs
+    local i = state.viewIndex or ns.LiveIndex(runs)
     local r = runs[i]
     renderRun(pages.run, r, state.viewIndex ~= nil and r and not r.live, runs, i)
   elseif state.tab == "history" then
@@ -2752,7 +2991,7 @@ function ns.ShowTab(key)
   for k, p in pairs(pages) do p:SetShown(k == key) end
   if picker and key ~= "friends" then picker:Hide() end
   frame:Show()
-  if key ~= "settings" then ForeverRunLogDB.settings.lastTab = key end
+  if key ~= "settings" then NumberGoUpDB.settings.lastTab = key; if profEdit then profEdit:Hide() end end
   markVisited(key)
   ns.Refresh()
   maybeTour()
@@ -2761,11 +3000,11 @@ end
 
 function ns.Toggle()
   if frame and frame:IsShown() then frame:Hide()
-  else ns.ShowTab(state.tab or ForeverRunLogDB.settings.lastTab or "run") end
+  else ns.ShowTab(state.tab or NumberGoUpDB.settings.lastTab or "run") end
 end
 
 -- addon compartment (the addons button by the minimap) calls this
-function ForeverRunLog_OnAddonCompartmentClick() ns.Toggle() end
+function NumberGoUp_OnAddonCompartmentClick() ns.Toggle() end
 
 local pending = false
 ns.OnChange(function()
@@ -2802,7 +3041,7 @@ local function shareText(r, runs, index)
   local parts = {
     duration(r.playSeconds),
     levelText(r, true),
-    comma(r.xpGained) .. " XP (" .. short(r.xpGained / h) .. "/h)",
+    comma(r.xpGained) .. " XP" .. (rateReady(activeSeconds(r)) and (" (" .. short(r.xpGained / h) .. "/h)") or ""),
     plainCoins(r.endMoney - r.startMoney, true) .. " gold",
     r.kills .. " mobs killed",
     r.quests .. " quests",
@@ -2824,7 +3063,7 @@ local function shareText(r, runs, index)
   if with ~= "" then parts[#parts + 1] = "with " .. with end
   local news = ns.NewBests(runs, index)
   if #news > 0 then parts[#parts + 1] = "new best: " .. bestNames(news) end
-  local head = r.live and "[Run Log] This run so far: " or ("[Run Log] Run on " .. day(r.start) .. ": ")
+  local head = r.live and "[Number Go Up] This run so far: " or ("[Number Go Up] Run on " .. day(r.start) .. ": ")
   local msg = head .. table.concat(parts, ", ")
   if #msg > 255 then msg = msg:sub(1, 252) .. "..." end
   return msg
@@ -2833,7 +3072,7 @@ end
 local CHANNELS = { guild = "GUILD", party = "PARTY", raid = "RAID", say = "SAY", instance = "INSTANCE_CHAT" }
 
 local function pickChannel(arg)
-  arg = arg or ForeverRunLogDB.settings.shareChannel
+  arg = arg or NumberGoUpDB.settings.shareChannel
   if arg and CHANNELS[arg] then return CHANNELS[arg] end
   if IsInGroup and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE)
     and not IsInGroup(LE_PARTY_CATEGORY_HOME) then return "INSTANCE_CHAT" end
@@ -2860,7 +3099,7 @@ local recap
 local RECAP_W, RECAP_ROWS = 400, 20
 
 local function buildRecap()
-  recap = CreateFrame("Frame", "ForeverRunLogRecap", UIParent, "BackdropTemplate")
+  recap = CreateFrame("Frame", "NumberGoUpRecap", UIParent, "BackdropTemplate")
   recap:SetSize(RECAP_W, 200)
   recap:SetFrameStrata("DIALOG")
   recap:SetClampedToScreen(true)
@@ -2872,7 +3111,7 @@ local function buildRecap()
   recap:SetPoint("CENTER", 0, 80)
   backdrop(recap, BG, { 0.25, 0.25, 0.28, 1 })
   recap:Hide()
-  tinsert(UISpecialFrames, "ForeverRunLogRecap")
+  tinsert(UISpecialFrames, "NumberGoUpRecap")
 
   recap.title = text(recap, "GameFontNormal")
   recap.title:SetPoint("TOPLEFT", PAD, -12)
@@ -2920,13 +3159,14 @@ function ns.ShowRecap(runs, index)
   recap.run, recap.runs, recap.index = r, runs, index
   recap.title:SetText(r.note or (r.live and "This run so far" or "Run recap"))
   recap.sub:SetText(day(r.start) .. ", " .. clock(r.start) .. (r.live and "" or ("-" .. clock(r.finish))) ..
-    "  ·  " .. duration(r.playSeconds) .. " played")
+    "  ·  " .. playedText(r))
 
   local h = hoursOf(r)
+  local ready = rateReady(activeSeconds(r))
   local items = {
     { "Level", levelText(r) },
-    { "XP", comma(r.xpGained) .. GREY .. "  ·  " .. comma(r.xpGained / h) .. " per hour|r" },
-    { "Gold", coins(r.endMoney - r.startMoney, true) .. GREY .. "  ·  " .. coins((r.endMoney - r.startMoney) / h, true) .. " per hour|r" },
+    { "XP", comma(r.xpGained) .. (ready and (GREY .. "  ·  " .. comma(r.xpGained / h) .. " per hour|r") or "") },
+    { "Gold", coins(r.endMoney - r.startMoney, true) .. (ready and (GREY .. "  ·  " .. coins((r.endMoney - r.startMoney) / h, true) .. " per hour|r") or "") },
     { "Mobs killed", comma(r.kills) .. GREY .. "  ·  " .. r.quests .. " quests  ·  " .. r.deaths .. (r.deaths == 1 and " death" or " deaths") .. "|r" },
   }
   if r.pvpKills + r.pvpDeaths > 0 then
@@ -2985,14 +3225,14 @@ end
 
 -- after logging in for a new run, say how the last one went
 function ns.OnFreshRun()
-  if ForeverRunLogDB.settings.noLoginRecap then return end
+  if NumberGoUpDB.settings.noLoginRecap then return end
   C_Timer.After(5, function()
-    local runs = ns.GetRuns()
+    local runs = ns.GetRuns(false, "char")
     local prev = runs[#runs - 1]
     if not prev then return end
     print(PREFIX .. "last run (" .. day(prev.start) .. "): " .. duration(prev.playSeconds) .. ", " ..
       levelText(prev) .. ", " .. comma(prev.xpGained) .. " XP, " .. coins(prev.endMoney - prev.startMoney, true) ..
-      ". |cff66bbff/runlog recap last|r for more.")
+      ". |cff66bbff/ngu recap last|r for more.")
   end)
 end
 
@@ -3002,12 +3242,12 @@ end
 
 local mini
 function ns.SetMinimapShown(on)
-  ForeverRunLogDB.settings.hideMinimap = not on
+  NumberGoUpDB.settings.hideMinimap = not on
   if mini then mini:SetShown(on) end
 end
 
 local function placeMini()
-  local angle = math.rad(ForeverRunLogDB.settings.minimapAngle or 205)
+  local angle = math.rad(NumberGoUpDB.settings.minimapAngle or 205)
   local r = (Minimap:GetWidth() / 2) + 6
   mini:ClearAllPoints()
   mini:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * r, math.sin(angle) * r)
@@ -3015,7 +3255,7 @@ end
 
 local function buildMini()
   if mini or not Minimap then return end
-  mini = CreateFrame("Button", "ForeverRunLogMinimapButton", Minimap)
+  mini = CreateFrame("Button", "NumberGoUpMinimapButton", Minimap)
   mini:SetSize(31, 31)
   mini:SetFrameStrata("MEDIUM")
   mini:SetFrameLevel(8)
@@ -3034,7 +3274,7 @@ local function buildMini()
   mini:SetScript("OnEnter", function(self)
     local runs = ns.GetRuns(true)
     local r = runs[#runs]
-    local lines = { "Forever Run Log  " .. GREY .. "v" .. ns.VERSION .. "|r" }
+    local lines = { "Number Go Up  " .. GREY .. "v" .. ns.VERSION .. "|r" }
     if r then
       lines[#lines + 1] = duration(r.playSeconds) .. " this run  ·  " .. comma(r.xpGained) .. " XP  ·  " .. r.kills .. " mobs"
     end
@@ -3047,13 +3287,13 @@ local function buildMini()
       local mx, my = Minimap:GetCenter()
       local cx, cy = GetCursorPosition()
       local scale = Minimap:GetEffectiveScale()
-      ForeverRunLogDB.settings.minimapAngle = math.deg(math.atan2(cy / scale - my, cx / scale - mx))
+      NumberGoUpDB.settings.minimapAngle = math.deg(math.atan2(cy / scale - my, cx / scale - mx))
       placeMini()
     end)
   end)
   mini:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
   placeMini()
-  mini:SetShown(not ForeverRunLogDB.settings.hideMinimap)
+  mini:SetShown(not NumberGoUpDB.settings.hideMinimap)
 end
 
 function ns.OnLoaded()
@@ -3064,40 +3304,42 @@ end
 -- slash command
 ---------------------------------------------------------------------------
 
-SLASH_FOREVERRUNLOG1 = "/runlog"
-SlashCmdList.FOREVERRUNLOG = function(input)
+SLASH_NUMBERGOUP1 = "/ngu"
+SLASH_NUMBERGOUP2 = "/numbergoup"
+SLASH_NUMBERGOUP3 = "/runlog" -- the old name keeps working
+SlashCmdList.NUMBERGOUP = function(input)
   input = (input or ""):match("^%s*(.-)%s*$")
   local cmd, rest = input:match("^(%S*)%s*(.-)$")
   cmd = (cmd or ""):lower()
   if cmd == "new" then
     ns.NewRun()
-    local runs = ns.GetRuns()
+    local runs = ns.GetRuns(false, "char")
     print(PREFIX .. "started a new run.")
     if runs[#runs - 1] then ns.ShowRecap(runs, #runs - 1) end
   elseif cmd == "recap" then
-    local runs = ns.GetRuns()
+    local runs = ns.GetRuns(false, "char")
     ns.ShowRecap(runs, rest:lower() == "last" and #runs - 1 or #runs)
   elseif cmd == "share" then
-    local runs = ns.GetRuns()
+    local runs = ns.GetRuns(false, "char")
     local arg = rest:lower()
     local idx = #runs
     if arg:match("^last") then idx = #runs - 1; arg = arg:gsub("^last%s*", "") end
     ns.Share(runs[idx], runs, idx, arg ~= "" and arg or nil)
   elseif cmd == "merge" then
-    local runs = ns.GetRuns()
+    local runs = ns.GetRuns(false, "char")
     if ns.MergeWithPrevious(runs[#runs]) then print(PREFIX .. "merged this run with the previous one.")
     else print(PREFIX .. "there's no previous run to merge with.") end
   elseif cmd == "note" or cmd == "name" then
-    local runs = ns.GetRuns()
+    local runs = ns.GetRuns(false, "char")
     if not runs[#runs] then print(PREFIX .. "no run yet."); return end
     ns.SetNote(runs[#runs], rest)
     print(PREFIX .. (rest ~= "" and ("run renamed: " .. rest) or "run name cleared."))
   elseif cmd == "whatsnew" then
-    local st = ForeverRunLogDB.settings
+    local st = NumberGoUpDB.settings
     st.whatsNewSeen, st.whatsNewVisited, st.whatsNewVisitedFor, st.whatsNewBase = nil, nil, nil, nil
     ns.ShowTab(state.tab or "run")
   elseif cmd == "toasts" then
-    local st = ForeverRunLogDB.settings
+    local st = NumberGoUpDB.settings
     st.noToasts = not st.noToasts
     print(PREFIX .. "kill messages " .. (st.noToasts and "off" or "on") .. ".")
     if not st.noToasts then ns.ShowToast("Kill messages are on", "You'll see one like this after each player kill") end
@@ -3121,28 +3363,28 @@ SlashCmdList.FOREVERRUNLOG = function(input)
     ns.SetSharing(not ns.SharingOn())
     print(PREFIX .. "sharing with friends is " .. (ns.SharingOn() and "on" or "off") .. ".")
   elseif cmd == "minimap" then
-    local s = ForeverRunLogDB.settings
+    local s = NumberGoUpDB.settings
     ns.SetMinimapShown(s.hideMinimap)
     print(PREFIX .. "minimap button " .. (s.hideMinimap and "hidden" or "shown") .. ".")
   elseif cmd == "settings" or cmd == "options" or cmd == "config" then
     ns.ShowTab("settings")
   elseif cmd == "help" then
     print(PREFIX .. "version " .. ns.VERSION .. ", commands:")
-    print("  /runlog - open the window")
-    print("  /runlog recap - summary of this run (/runlog recap last for the previous one)")
-    print("  /runlog share - post this run to party/guild (add last, guild, party or say)")
-    print("  /runlog name <text> - rename this run")
-    print("  /runlog new - start a new run")
-    print("  /runlog whatsnew - show the new-feature tips again")
-    print("  /runlog merge - join this run with the previous one")
-    print("  /runlog friends - friends tab; /runlog add <name>, /runlog remove <name>")
-    print("  /runlog economy - where your gold came from and went")
-    print("  /runlog dungeons - every dungeon run with time, XP, bosses and loot")
-    print("  /runlog pvp - kills, deaths, rivals and K/D by class")
-    print("  /runlog toasts - turn the on-screen kill messages on/off")
-    print("  /runlog settings - open the settings (or click the gear in the window)")
-    print("  /runlog sharing - turn sharing your progress with friends on/off")
-    print("  /runlog minimap - show/hide the minimap button")
+    print("  /ngu - open the window")
+    print("  /ngu recap - summary of this run (/ngu recap last for the previous one)")
+    print("  /ngu share - post this run to party/guild (add last, guild, party or say)")
+    print("  /ngu name <text> - rename this run")
+    print("  /ngu new - start a new run")
+    print("  /ngu whatsnew - show the new-feature tips again")
+    print("  /ngu merge - join this run with the previous one")
+    print("  /ngu friends - friends tab; /ngu add <name>, /ngu remove <name>")
+    print("  /ngu economy - where your gold came from and went")
+    print("  /ngu dungeons - every dungeon run with time, XP, bosses and loot")
+    print("  /ngu pvp - kills, deaths, rivals and K/D by class")
+    print("  /ngu toasts - turn the on-screen kill messages on/off")
+    print("  /ngu settings - open the settings (or click the gear in the window)")
+    print("  /ngu sharing - turn sharing your progress with friends on/off")
+    print("  /ngu minimap - show/hide the minimap button")
   else
     ns.Toggle()
   end

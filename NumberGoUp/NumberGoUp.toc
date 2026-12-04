@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: Number Go Up
+## Notes: Logs every play session (XP, gold, kills, dungeons, PvP, gear, professions), shows how your numbers go up, and shares progress with friends. /ngu
+## Author: Gedas
+## Version: 1.0.2
+## SavedVariables: NumberGoUpDB
+## IconTexture: Interface\Icons\INV_Scroll_03
+## AddonCompartmentFunc: NumberGoUp_OnAddonCompartmentClick
+## Category: Leveling
+## X-License: MIT
+## X-Website: https://github.com/montrimas/number-go-up-forever
+## X-Curse-Project-ID: 1844552
+
+Core.lua
+Economy.lua
+Sync.lua
+UI.lua

@@ -1,4 +1,4 @@
--- Forever Run Log: economy
+-- Number Go Up: economy
 -- Sorts every gold change by the window you had open when it happened:
 --   vendor (sold / bought / repairs), trainer, auction house, mailbox
 --   (auction sales vs other mail), trade, flight master.
@@ -90,20 +90,71 @@ end
 -- to "Auction successful" mails
 ---------------------------------------------------------------------------
 
-local inbox = {}
+local inbox = {}   -- what the mailbox holds right now (mails with money)
+local taking = {}  -- mails whose money is on its way: taken by you, or gone from the inbox
+local TAKE_WINDOW = 30
 
+local function mailAt(i)
+  local ok, _, _, sender, subject, money = pcall(GetInboxHeaderInfo, i)
+  if not ok or type(money) ~= "number" or money <= 0 then return nil end
+  local okI, invoiceType, itemName = pcall(GetInboxInvoiceInfo, i)
+  return {
+    money = money, sender = sender, subject = subject,
+    invoiceType = okI and invoiceType or nil, itemName = okI and itemName or nil,
+  }
+end
+
+local function sameMail(a, b)
+  return a.money == b.money and a.sender == b.sender and a.subject == b.subject
+end
+
+-- each mail is one table for as long as it's in the inbox, so two identical
+-- mails (same item, same price) stay two
+local function noteTaking(m)
+  if m.noted then return end
+  m.noted, m.t = true, now()
+  taking[#taking + 1] = m
+end
+
+-- the mailbox changed: mails that vanished (or lost their money) are being
+-- taken, whatever did it (Open All, another addon, a click we didn't see)
 local function readInbox()
-  inbox = {}
+  local old = {}
+  for _, m in ipairs(inbox) do old[#old + 1] = m end
+  local fresh = {}
   local n = safe(GetInboxNumItems) or 0
   for i = 1, n do
-    local ok, _, _, sender, subject, money = pcall(GetInboxHeaderInfo, i)
-    if ok and type(money) == "number" and money > 0 then
-      local okI, invoiceType, itemName = pcall(GetInboxInvoiceInfo, i)
-      inbox[#inbox + 1] = {
-        money = money, sender = sender, subject = subject,
-        invoiceType = okI and invoiceType or nil, itemName = okI and itemName or nil,
-      }
+    local m = mailAt(i)
+    if m then
+      for k, o in ipairs(old) do
+        if sameMail(o, m) then m = table.remove(old, k); break end
+      end
+      m.index = i
+      fresh[#fresh + 1] = m
     end
+  end
+  for _, o in ipairs(old) do noteTaking(o) end
+  inbox = fresh
+end
+
+-- you clicked the money, or "Open All" / an addon looted a mail: note it
+-- before the server answers, while it's still in the inbox
+local function onTake(i)
+  if type(i) ~= "number" then return end
+  local m = mailAt(i)
+  if not m then return end
+  for _, o in ipairs(inbox) do
+    if o.index == i and not o.noted and sameMail(o, m) then return noteTaking(o) end
+  end
+  for _, o in ipairs(inbox) do
+    if not o.noted and sameMail(o, m) then return noteTaking(o) end
+  end
+  inbox[#inbox + 1] = m
+  noteTaking(m)
+end
+if hooksecurefunc then
+  for _, fn in ipairs({ "TakeInboxMoney", "AutoLootMailItem" }) do
+    pcall(hooksecurefunc, fn, onTake)
   end
 end
 
@@ -113,22 +164,53 @@ local function isAuctionHouse(m)
   return type(m.sender) == "string" and m.sender:find(ah, 1, true) ~= nil
 end
 
+local function credit(m)
+  if m.invoiceType == "seller" then
+    add("ahSales", m.money)
+    local s = session()
+    if s then
+      s.ahSold = s.ahSold or {}
+      s.ahSold[#s.ahSold + 1] = { item = m.itemName, money = m.money, t = now() }
+    end
+  elseif isAuctionHouse(m) then
+    add("ahRefund", m.money)
+  else
+    add("mailIn", m.money)
+  end
+end
+
+local function forget(m)
+  for k, x in ipairs(inbox) do
+    if x == m then table.remove(inbox, k); return end
+  end
+end
+
 local function mailIncome(amount)
-  for i, m in ipairs(inbox) do
+  -- drop mails noted too long ago (the take failed, bags full...)
+  for k = #taking, 1, -1 do
+    if now() - taking[k].t > TAKE_WINDOW then table.remove(taking, k) end
+  end
+  -- one mail paid out
+  for k, m in ipairs(taking) do
     if m.money == amount then
-      table.remove(inbox, i)
-      if m.invoiceType == "seller" then
-        add("ahSales", amount)
-        local s = session()
-        if s then
-          s.ahSold = s.ahSold or {}
-          s.ahSold[#s.ahSold + 1] = { item = m.itemName, money = amount, t = now() }
-        end
-        return
-      elseif isAuctionHouse(m) then
-        return add("ahRefund", amount)
-      end
-      return add("mailIn", amount)
+      table.remove(taking, k); forget(m); credit(m)
+      return
+    end
+  end
+  -- several mails in one gold update: the oldest ones that add up to it
+  local sum = 0
+  for k, m in ipairs(taking) do
+    sum = sum + m.money
+    if sum == amount then
+      for _ = 1, k do local x = table.remove(taking, 1); forget(x); credit(x) end
+      return
+    elseif sum > amount then break end
+  end
+  -- not seen being taken: match against what the inbox holds
+  for k, m in ipairs(inbox) do
+    if not m.noted and m.money == amount then
+      table.remove(inbox, k); credit(m)
+      return
     end
   end
   add("mailIn", amount)
@@ -194,8 +276,10 @@ end
 -- gathered trade goods
 ---------------------------------------------------------------------------
 
+-- only "You receive loot:" (mobs, skinning, herbs, ore, fishing). "You receive
+-- item:" is mail, the auction house, vendors and quest rewards: not gathered.
 local LOOT = {}
-for _, name in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF" }) do
+for _, name in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF" }) do
   local fmt = _G[name]
   if type(fmt) == "string" then
     -- escape magic characters, then turn %s / %d into captures
@@ -219,6 +303,10 @@ end
 local function onLoot(msg)
   local s = session()
   if not s or type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
+  -- items from the mailbox, AH, a vendor or a trade were bought or sent, not gathered
+  for _, k in ipairs({ "mail", "auction", "merchant", "trade" }) do
+    if active(k) then return end
+  end
   local link, count
   for _, p in ipairs(LOOT) do
     link, count = msg:match(p)
@@ -243,7 +331,7 @@ function ns.ItemValue(link)
   local ah
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
   if api and api.GetAuctionPriceByItemLink then
-    local ok, p = pcall(api.GetAuctionPriceByItemLink, "ForeverRunLog", link)
+    local ok, p = pcall(api.GetAuctionPriceByItemLink, "NumberGoUp", link)
     if ok and type(p) == "number" and p > 0 then ah = p end
   end
   local vendor
@@ -335,12 +423,12 @@ frame:SetScript("OnEvent", function(_, event, a)
     local o = OPENERS[event]
     if o then
       setOpen(o[1], o[2])
-      if o[1] == "mail" and o[2] then readInbox() end
+      if o[1] == "mail" and o[2] then inbox = {}; readInbox() end
     elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
       local kind = INTERACTION[a]
       if kind then
         setOpen(kind, event:sub(-4) == "SHOW")
-        if kind == "mail" and open.mail then readInbox() end
+        if kind == "mail" and open.mail then inbox = {}; readInbox() end
       end
     elseif event == "PLAYER_MONEY" then
       onMoney()
@@ -355,5 +443,5 @@ frame:SetScript("OnEvent", function(_, event, a)
       if lastMoney == 0 then lastMoney = nil end
     end
   end)
-  if not ok and ForeverRunLogDB then ForeverRunLogDB.lastError = tostring(err) .. " (economy " .. event .. ")" end
+  if not ok and NumberGoUpDB then NumberGoUpDB.lastError = tostring(err) .. " (economy " .. event .. ")" end
 end)
