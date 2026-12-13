@@ -16,6 +16,7 @@ Pages are in a sidebar on the left, grouped:
 **Activity**
 - **Dungeons:** every dungeon run with time, XP, gold, deaths, bosses, group and loot. Average and best time per dungeon.
 - **PvP:** kills, deaths, K/D, kill streaks, a K/D-by-class chart, nemesis, favourite victim, rival, revenge kills, a fight log, fights by zone, duels.
+- **Battlegrounds:** every match with the result, your killing blows, honorable kills, deaths, honor, damage, healing and objectives from the scoreboard, your rank on your team and both teams' totals. Win rate and averages per battleground, records and win streaks.
 - **Economy:** where gold came from and went (loot, quests, vendors, auctions, repairs, training, flights, mail, trades), gathered trade goods and their value, auction sales.
 
 **Social**
@@ -67,6 +68,7 @@ Data is saved in `WTF\Account\<account>\SavedVariables\NumberGoUp.lua`.
 
 ## Versions
 
+- **1.1:** Battlegrounds page
 - **1.0:** renamed to Number Go Up, first CurseForge release, stats profiles (character / account / your own), imports Forever Run Log data
 - **0.10:** Settings page, kill messages with sound
 - **0.9:** PvP page
