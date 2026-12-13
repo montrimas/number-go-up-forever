@@ -233,6 +233,8 @@ local function onMoney()
   if delta == 0 then return end
   local dg = ns.CurrentDungeon and ns.CurrentDungeon()
   if dg then dg.money = (dg.money or 0) + delta end
+  local bg = ns.CurrentBG and ns.CurrentBG()
+  if bg then bg.money = (bg.money or 0) + delta end
   local ctx = context()
   if delta > 0 then
     if ctx == "merchant" then add("vendorSell", delta)

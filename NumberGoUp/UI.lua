@@ -1210,6 +1210,208 @@ local function renderDungeons(p)
 end
 
 ---------------------------------------------------------------------------
+-- Battlegrounds page
+---------------------------------------------------------------------------
+
+local BG_RESULT = {
+  win = "|cff66dd66Won|r", loss = "|cffff5555Lost|r", left = "|cff888888Left|r", playing = "|cff66bbffPlaying|r",
+}
+local BG_SHORT = {
+  ["Warsong Gulch"] = "WSG", ["Arathi Basin"] = "AB", ["Alterac Valley"] = "AV", ["Eye of the Storm"] = "EotS",
+}
+local function bgShort(name) return BG_SHORT[name] or name end
+local function factionName(f) return f == 0 and "Horde" or (f == 1 and "Alliance" or "?") end
+
+local function bgTip(g)
+  local t = { (BG_RESULT[g.result] or "") .. "  " .. g.name,
+    day(g.start) .. ", " .. clock(g.start) .. "-" .. clock(g.finish) .. "  ·  " .. duration(g.finish - g.start) }
+  local m = g.me
+  if m then
+    t[#t + 1] = string.format("Killing blows %s  ·  honorable kills %s  ·  deaths %s",
+      m.kb or "?", m.hk or "?", m.deaths or g.deaths or "?")
+    if m.honor then t[#t + 1] = "Honor: " .. comma(m.honor) end
+    if m.damage or m.healing then
+      t[#t + 1] = "Damage " .. comma(m.damage or 0) .. "  ·  healing " .. comma(m.healing or 0)
+    end
+    local stats = {}
+    for name, v in pairs(m.stats or {}) do stats[#stats + 1] = name .. " " .. v end
+    table.sort(stats)
+    if #stats > 0 then t[#t + 1] = table.concat(stats, "  ·  ") end
+    if g.kbRank then t[#t + 1] = GREY .. "Your team: #" .. g.kbRank .. " by killing blows, #" .. (g.hkRank or "?") .. " by honorable kills|r" end
+  else
+    t[#t + 1] = GREY .. "No scoreboard read for this match.|r"
+  end
+  local teams = g.teams
+  if teams then
+    local mine, other = g.faction or 0, 1 - (g.faction or 0)
+    for _, f in ipairs({ mine, other }) do
+      local tm = teams[f]
+      if tm and tm.n > 0 then
+        t[#t + 1] = (f == mine and "Your team " or "Enemy team ") .. GREY .. "(" .. factionName(f) .. ", " .. tm.n .. ")|r: " ..
+          tm.kb .. " KB, " .. tm.hk .. " HK, " .. tm.deaths .. " deaths" ..
+          (tm.top and tm.top.name and (GREY .. "  ·  top " .. tm.top.name .. " (" .. (tm.top.kb or 0) .. " KB)|r") or "")
+      end
+    end
+  end
+  if (g.xp or 0) > 0 then t[#t + 1] = "XP: " .. comma(g.xp) end
+  if (g.money or 0) ~= 0 then t[#t + 1] = "Gold: " .. coins(g.money, true) end
+  local names = {}
+  for n in pairs(g.with or {}) do names[#names + 1] = n end
+  table.sort(names)
+  if #names > 0 then t[#t + 1] = GREY .. "With " .. table.concat(names, ", ") .. "|r" end
+  return t
+end
+
+local function buildBGPage(p)
+  p.head = text(p, "GameFontHighlightLarge")
+  p.head:SetPoint("TOPLEFT", 0, -1)
+  p.head:SetText("Battlegrounds")
+  p.sub = text(p, "GameFontDisableSmall")
+  p.sub:SetPoint("TOPLEFT", p.head, "BOTTOMLEFT", 0, -3)
+
+  local gap = 8
+  local cw = W - 2 * PAD
+  local tw = (cw - 5 * gap) / 6
+  p.tiles = {}
+  for i = 1, 6 do
+    local t = tile(p, tw, 56)
+    t:SetPoint("TOPLEFT", (i - 1) * (tw + gap), -46)
+    p.tiles[i] = t
+  end
+  local half = (cw - gap) / 2
+  p.games = listBox(p, half, 28 + 22 * 18 + 6, 22)
+  p.games:SetPoint("TOPLEFT", 0, -110)
+  p.byName = listBox(p, half, 28 + 8 * 18 + 6, 8)
+  p.byName:SetPoint("TOPLEFT", half + gap, -110)
+  p.records = listBox(p, half, 28 + 10 * 18 + 6, 10)
+  p.records:SetPoint("TOPLEFT", half + gap, -110 - (28 + 8 * 18 + 6) - gap)
+end
+
+local function renderBG(p)
+  local games = ns.BGGames()
+  local won, lost, left, time, kb, hk, honor, deaths, scored, honored = 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+  for _, g in ipairs(games) do
+    if g.result == "win" then won = won + 1 elseif g.result == "loss" then lost = lost + 1 elseif g.result == "left" then left = left + 1 end
+    time = time + (g.finish - g.start)
+    deaths = deaths + (g.me and g.me.deaths or g.deaths or 0)
+    if g.me then
+      scored = scored + 1
+      kb, hk = kb + (g.me.kb or 0), hk + (g.me.hk or 0)
+      if g.me.honor then honor, honored = honor + g.me.honor, honored + 1 end
+    end
+  end
+  local n = #games
+  local decided = won + lost
+  p.sub:SetText(n == 0 and "Every battleground you play shows up here: result, killing blows, honor, objectives and both teams."
+    or (n .. (n == 1 and " match" or " matches") .. "  ·  since " .. day(games[1].start) .. "  ·  hover a match for the full scoreboard line"))
+  local t = p.tiles
+  local function avg(v, d) return d > 0 and string.format("%.1f", v / d) or "-" end
+  t[1]:Set("Matches", comma(n), won .. " won  ·  " .. lost .. " lost" .. (left > 0 and ("  ·  " .. left .. " left") or ""))
+  t[2]:Set("Win rate", decided > 0 and (math.floor(won / decided * 100 + 0.5) .. "%") or "-",
+    decided > 0 and (won .. "-" .. lost) or "no finished matches")
+  t[3]:Set("Killing blows", comma(kb), "avg " .. avg(kb, scored) .. " a match")
+  t[4]:Set("Honorable kills", comma(hk), "avg " .. avg(hk, scored) .. " a match")
+  t[5]:Set("Honor", honored > 0 and comma(honor) or "-", honored > 0 and ("avg " .. comma(honor / honored) .. " a match") or "from the scoreboard")
+  t[6]:Set("Time", duration(time), n > 0 and ("avg " .. duration(time / n) .. " a match") or "")
+
+  -- matches, newest first
+  local rows = {}
+  for k = n, 1, -1 do
+    local g = games[k]
+    local m = g.me
+    rows[#rows + 1] = {
+      left = (BG_RESULT[g.result] or "") .. "  " .. g.name,
+      right = GREY .. (m and ((m.kb or 0) .. " KB  " .. (m.hk or 0) .. " HK  " .. (m.deaths or g.deaths or 0) .. " D  ") or "") ..
+        duration(g.finish - g.start) .. "  " .. date("%d/%m", g.start) .. "|r",
+      tip = bgTip(g),
+    }
+  end
+  p.games:Fill("Matches  " .. GREY .. "newest first|r", rows, "No battlegrounds yet. Queue up!")
+
+  -- per battleground
+  local by, order = {}, {}
+  for _, g in ipairs(games) do
+    local e = by[g.name]
+    if not e then
+      e = { name = g.name, n = 0, won = 0, lost = 0, left = 0, time = 0, kb = 0, hk = 0, deaths = 0, honor = 0, scored = 0, honored = 0 }
+      by[g.name] = e; order[#order + 1] = e
+    end
+    e.n, e.time = e.n + 1, e.time + (g.finish - g.start)
+    if g.result == "win" then e.won = e.won + 1 elseif g.result == "loss" then e.lost = e.lost + 1 elseif g.result == "left" then e.left = e.left + 1 end
+    if g.me then
+      e.scored = e.scored + 1
+      e.kb, e.hk, e.deaths = e.kb + (g.me.kb or 0), e.hk + (g.me.hk or 0), e.deaths + (g.me.deaths or 0)
+      if g.me.honor then e.honor, e.honored = e.honor + g.me.honor, e.honored + 1 end
+      if not e.bestKB or (g.me.kb or 0) > e.bestKB then e.bestKB = g.me.kb or 0 end
+    end
+    if g.result == "win" and (not e.fastest or g.finish - g.start < e.fastest) then e.fastest = g.finish - g.start end
+  end
+  table.sort(order, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
+  local brow = {}
+  for _, e in ipairs(order) do
+    local dec = e.won + e.lost
+    brow[#brow + 1] = {
+      left = e.name,
+      right = GREY .. "x" .. e.n .. "  ·  " .. (dec > 0 and (math.floor(e.won / dec * 100 + 0.5) .. "% won") or "-") ..
+        "  ·  avg " .. duration(e.time / e.n) .. "|r",
+      tip = { e.name, e.n .. (e.n == 1 and " match" or " matches") .. ": " .. e.won .. " won, " .. e.lost .. " lost" ..
+          (e.left > 0 and (", " .. e.left .. " left") or ""),
+        "Average " .. duration(e.time / e.n) .. (e.fastest and ("  ·  fastest win " .. duration(e.fastest)) or ""),
+        e.scored > 0 and string.format("Average a match: %.1f KB, %.1f HK, %.1f deaths", e.kb / e.scored, e.hk / e.scored, e.deaths / e.scored) or nil,
+        e.honored > 0 and ("Average honor: " .. comma(e.honor / e.honored)) or nil,
+        e.bestKB and ("Best: " .. e.bestKB .. " killing blows") or nil },
+    }
+  end
+  p.byName:Fill("By battleground", brow, "Nothing yet.")
+
+  -- records
+  local rec = {}
+  local function best(field, label, fmt)
+    local top
+    for _, g in ipairs(games) do
+      local v = g.me and g.me[field]
+      if v and v > 0 and (not top or v > top.v) then top = { v = v, g = g } end
+    end
+    if top then
+      rec[#rec + 1] = { left = label, right = (fmt and fmt(top.v) or comma(top.v)) .. GREY .. "  " .. bgShort(top.g.name) .. "  " .. date("%d/%m", top.g.start) .. "|r",
+        tip = bgTip(top.g) }
+    end
+  end
+  best("kb", "Most killing blows")
+  best("hk", "Most honorable kills")
+  best("honor", "Most honor")
+  best("damage", "Most damage")
+  best("healing", "Most healing")
+  -- win streaks
+  local streak, bestStreak, cur = 0, 0, 0
+  for _, g in ipairs(games) do
+    if g.result == "win" then streak = streak + 1; bestStreak = math.max(bestStreak, streak)
+    elseif g.result == "loss" then streak = 0 end
+  end
+  for k = n, 1, -1 do
+    local r = games[k].result
+    if r == "win" then cur = cur + 1 elseif r == "loss" then break end
+  end
+  if bestStreak > 0 then rec[#rec + 1] = { left = "Longest win streak", right = bestStreak .. (cur > 0 and (GREY .. "  now " .. cur .. "|r") or "") } end
+  local fastest
+  for _, g in ipairs(games) do
+    if g.result == "win" and (not fastest or g.finish - g.start < fastest.finish - fastest.start) then fastest = g end
+  end
+  if fastest then
+    rec[#rec + 1] = { left = "Fastest win", right = duration(fastest.finish - fastest.start) .. GREY .. "  " .. bgShort(fastest.name) .. "|r", tip = bgTip(fastest) }
+  end
+  local tops = 0
+  for _, g in ipairs(games) do if g.kbRank == 1 and (g.me and (g.me.kb or 0) > 0) then tops = tops + 1 end end
+  if tops > 0 then rec[#rec + 1] = { left = "Top of your team (KB)", right = tops .. (tops == 1 and " time" or " times") } end
+  local mates = {}
+  for _, g in ipairs(games) do for nm in pairs(g.with or {}) do mates[nm] = (mates[nm] or 0) + 1 end end
+  local mate, mc = nil, 0
+  for nm, c in pairs(mates) do if c > mc then mate, mc = nm, c end end
+  if mate then rec[#rec + 1] = { left = "Played most with", right = mate .. GREY .. "  " .. mc .. (mc == 1 and " match" or " matches") .. "|r" } end
+  p.records:Fill("Records", rec, "Play a battleground to set some.")
+end
+
+---------------------------------------------------------------------------
 -- PvP page
 ---------------------------------------------------------------------------
 
@@ -2532,6 +2734,12 @@ end
 
 -- newest version first; tab = the tab the tip points at
 ns.WHATS_NEW = {
+  ["1.1.0"] = {
+    { tab = "bg", title = "New: Battlegrounds page",
+      text = "Every battleground match: won or lost, killing blows, honorable kills, deaths, honor, damage, " ..
+             "healing and objectives from the scoreboard, plus both teams. Win rate per battleground, " ..
+             "records and win streaks. Hover a match for the full breakdown." },
+  },
   ["1.0.0"] = {
     { tab = "run", title = "Forever Run Log is now Number Go Up",
       text = "Same addon, new name. Your runs, friends and settings came along. Open it with /ngu " ..
@@ -2810,6 +3018,8 @@ local function build()
     "Activity",
     { "dungeons", "Dungeons", "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01" },
     { "pvp", "PvP", "Interface\\Icons\\Ability_DualWield" },
+    { "bg", "Battlegrounds", (UnitFactionGroup and UnitFactionGroup("player") == "Alliance")
+      and "Interface\\Icons\\INV_BannerPVP_02" or "Interface\\Icons\\INV_BannerPVP_01" },
     { "economy", "Economy", "Interface\\Icons\\INV_Misc_Coin_01" },
     "Social",
     { "friends", "Friends", "Interface\\Icons\\INV_Misc_GroupNeedMore" },
@@ -2862,7 +3072,7 @@ local function build()
   vsep:SetPoint("TOPLEFT", SIDE - 2, -TOP)
   vsep:SetSize(1, H - TOP - PAD)
 
-  for _, key in ipairs({ "run", "history", "progress", "dungeons", "pvp", "economy", "friends", "settings" }) do
+  for _, key in ipairs({ "run", "history", "progress", "dungeons", "pvp", "bg", "economy", "friends", "settings" }) do
     local p = CreateFrame("Frame", nil, frame)
     p:SetPoint("TOPLEFT", SIDE + PAD, -TOP - 6)
     p:SetPoint("BOTTOMRIGHT", -PAD, PAD)
@@ -2916,6 +3126,7 @@ local function build()
   buildEconomyPage(pages.economy)
   buildDungeonsPage(pages.dungeons)
   buildPvpPage(pages.pvp)
+  buildBGPage(pages.bg)
   buildSettingsPage(pages.settings)
 
   -- keep the live run ticking while the window is open
@@ -2924,7 +3135,7 @@ local function build()
     elapsed = elapsed + dt
     if elapsed >= 1 then
       elapsed = 0
-      if (state.tab == "run" and not state.viewIndex) or state.tab == "friends" or state.tab == "economy" or state.tab == "dungeons" or state.tab == "pvp" then ns.Refresh() end
+      if (state.tab == "run" and not state.viewIndex) or state.tab == "friends" or state.tab == "economy" or state.tab == "dungeons" or state.tab == "pvp" or state.tab == "bg" then ns.Refresh() end
     end
   end)
 end
@@ -2975,6 +3186,8 @@ draw = function()
     renderDungeons(pages.dungeons)
   elseif state.tab == "pvp" then
     renderPvp(pages.pvp, ns.GetRuns())
+  elseif state.tab == "bg" then
+    renderBG(pages.bg)
   elseif state.tab == "settings" then
     renderSettings(pages.settings)
   elseif state.tab == "friends" then
@@ -3345,6 +3558,8 @@ SlashCmdList.NUMBERGOUP = function(input)
     if not st.noToasts then ns.ShowToast("Kill messages are on", "You'll see one like this after each player kill") end
   elseif cmd == "pvp" then
     ns.ShowTab("pvp")
+  elseif cmd == "bg" or cmd == "battlegrounds" then
+    ns.ShowTab("bg")
   elseif cmd == "dungeons" then
     ns.ShowTab("dungeons")
   elseif cmd == "economy" then
@@ -3381,6 +3596,7 @@ SlashCmdList.NUMBERGOUP = function(input)
     print("  /ngu economy - where your gold came from and went")
     print("  /ngu dungeons - every dungeon run with time, XP, bosses and loot")
     print("  /ngu pvp - kills, deaths, rivals and K/D by class")
+    print("  /ngu bg - battleground matches, win rate and records")
     print("  /ngu toasts - turn the on-screen kill messages on/off")
     print("  /ngu settings - open the settings (or click the gear in the window)")
     print("  /ngu sharing - turn sharing your progress with friends on/off")

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- New Battlegrounds page: every match with the result (won, lost or left), your killing blows, honorable kills, deaths, honor, damage, healing and objectives (flags, bases) from the scoreboard, where you placed on your team, both teams' totals and their top player, XP and gold, and who from your group was there. Also win rate, averages and fastest win per battleground, records and win streaks. Open it from the sidebar or with /ngu bg.
+
 ## 1.0.2
 
 - "Per hour" numbers only show once a run has 15 minutes of play, so they don't jump around at the start.

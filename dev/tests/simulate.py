@@ -296,7 +296,7 @@ SlashCmdList.NUMBERGOUP("")
       SlashCmdList.NUMBERGOUP(""); SlashCmdList.NUMBERGOUP("")
     """)
     # one tip per page, newest first: the rename tip takes This run's slot
-    known = ["Forever Run Log is now Number Go Up", "New: stats profiles", "New: PvP page",
+    known = ["New: Battlegrounds page", "Forever Run Log is now Number Go Up", "New: stats profiles", "New: PvP page",
              "New: Dungeons tab", "New: Economy tab", "New: level timeline"]
     d = lg.Dump(lg.NumberGoUpFrame)
     assert "NEW" in d, d[:300]

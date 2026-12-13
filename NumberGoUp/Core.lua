@@ -432,7 +432,166 @@ local function currentDungeon(s)
 end
 ns.CurrentDungeon = function() return currentDungeon(session) end
 
+---------------------------------------------------------------------------
+-- battlegrounds: one entry per match, with your line from the scoreboard
+---------------------------------------------------------------------------
+
+local FACTION_INDEX = { Horde = 0, Alliance = 1 }
+
+local function num(v) if type(v) == "number" and not isSecret(v) then return v end end
+local function str(v) if type(v) == "string" and not isSecret(v) and v ~= "" then return v end end
+
+local function inBattleground()
+  local inInstance, kind = safe(IsInInstance)
+  return inInstance and kind == "pvp"
+end
+
+local function bgName()
+  return str((safe(GetInstanceInfo))) or readZone()
+end
+
+local function currentBG(s) return s and s.bgNow and s.bgs and s.bgs[s.bgNow] end
+ns.CurrentBG = function() return currentBG(session) end
+
+-- every line of the scoreboard: name, faction, KB, HK, deaths, honor, damage, healing, objectives
+local function scoreRows()
+  local n = num(safe(GetNumBattlefieldScores)) or 0
+  local rows = {}
+  local statNames = {}
+  if C_PvP and C_PvP.GetMatchPVPStatColumns then
+    local cols = safe(C_PvP.GetMatchPVPStatColumns)
+    for _, c in ipairs(type(cols) == "table" and cols or {}) do
+      if type(c) == "table" and c.pvpStatID then statNames[c.pvpStatID] = str(c.name) end
+    end
+  end
+  for i = 1, math.min(n, 80) do
+    local r
+    local info = C_PvP and C_PvP.GetScoreInfo and safe(C_PvP.GetScoreInfo, i)
+    if type(info) == "table" then
+      r = { name = str(info.name), guid = str(info.guid), kb = num(info.killingBlows), hk = num(info.honorableKills),
+        deaths = num(info.deaths), honor = num(info.honorGained), faction = num(info.faction),
+        class = str(info.classToken), damage = num(info.damageDone), healing = num(info.healingDone), stats = {} }
+      for k, st in ipairs(type(info.stats) == "table" and info.stats or {}) do
+        local v = num(st.pvpStatValue)
+        local label = str(st.name) or statNames[st.pvpStatID] or ("Objective " .. k)
+        if v then r.stats[label] = v end
+      end
+    elseif GetBattlefieldScore then
+      -- older API: name, KB, HK, deaths, honor, faction, then race/class (classic has a rank first)
+      local name, kb, hk, deaths, honor, faction, a7, a8, a9, a10, a11, a12 = safe(GetBattlefieldScore, i)
+      if name then
+        local token, dmg, heal = a9, a10, a11
+        if type(a10) == "string" then token, dmg, heal = a10, a11, a12 end
+        r = { name = str(name), kb = num(kb), hk = num(hk), deaths = num(deaths), honor = num(honor),
+          faction = num(faction), class = str(token), damage = num(dmg), healing = num(heal), stats = {} }
+        local nStats = num(safe(GetNumBattlefieldStats)) or 0
+        for k = 1, nStats do
+          local v = num(safe(GetBattlefieldStatData, i, k))
+          local label = str((safe(GetBattlefieldStatInfo, k))) or ("Objective " .. k)
+          if v then r.stats[label] = v end
+        end
+      end
+    end
+    if r and r.name then rows[#rows + 1] = r end
+  end
+  return rows
+end
+
+local function isMe(r)
+  local guid = safe(UnitGUID, "player")
+  if r.guid and guid then return r.guid == guid end
+  local me = safe(UnitName, "player")
+  if not me or not r.name then return false end
+  local first = r.name:match("^([^%s%-]+)")
+  return r.name == me or first == me or r.name == ns.FullName("player")
+end
+
+-- read the scoreboard into the current match: your line, both teams, top players
+local function readScore(b)
+  local rows = scoreRows()
+  if #rows == 0 then return end
+  local mine
+  for _, r in ipairs(rows) do if isMe(r) then mine = r end end
+  if not mine then return end
+  b.faction = mine.faction or b.faction
+  b.me = { kb = mine.kb, hk = mine.hk, deaths = mine.deaths, honor = mine.honor,
+    damage = mine.damage, healing = mine.healing, stats = mine.stats }
+  local teams = { [0] = { n = 0, kb = 0, hk = 0, deaths = 0 }, [1] = { n = 0, kb = 0, hk = 0, deaths = 0 } }
+  for _, r in ipairs(rows) do
+    local t = teams[r.faction or -1]
+    if t then
+      t.n, t.kb, t.hk, t.deaths = t.n + 1, t.kb + (r.kb or 0), t.hk + (r.hk or 0), t.deaths + (r.deaths or 0)
+      if not t.top or (r.kb or 0) > (t.top.kb or 0) then t.top = { name = ns.NormalizeName(r.name), kb = r.kb, class = r.class } end
+    end
+  end
+  b.teams = teams
+  -- where you placed on your team by killing blows and honorable kills
+  local kbRank, hkRank = 1, 1
+  for _, r in ipairs(rows) do
+    if r ~= mine and r.faction == mine.faction then
+      if (r.kb or 0) > (mine.kb or 0) then kbRank = kbRank + 1 end
+      if (r.hk or 0) > (mine.hk or 0) then hkRank = hkRank + 1 end
+    end
+  end
+  b.kbRank, b.hkRank = kbRank, hkRank
+end
+
+-- who won: 0 Horde, 1 Alliance (nil while it's still going)
+local function readWinner()
+  local w = num(safe(GetBattlefieldWinner))
+  if w == nil and C_PvP and C_PvP.GetActiveMatchWinner then w = num(safe(C_PvP.GetActiveMatchWinner)) end
+  if w == 0 or w == 1 then return w end
+end
+
+local function myFaction(b)
+  if b and b.faction then return b.faction end
+  return FACTION_INDEX[(safe(UnitFactionGroup, "player"))]
+end
+
+local function finishBG(s, b, winner)
+  if b.result == "win" or b.result == "loss" then return end
+  if winner == nil then winner = readWinner() end
+  readScore(b)
+  if winner ~= nil then
+    b.result = (winner == myFaction(b)) and "win" or "loss"
+    b.ended = now()
+  end
+end
+
+local function requestScores()
+  if C_PvP and C_PvP.RequestBattlefieldScoreData then pcall(C_PvP.RequestBattlefieldScoreData)
+  elseif RequestBattlefieldScoreData then pcall(RequestBattlefieldScoreData) end
+end
+
+local function checkBG(s)
+  local b = currentBG(s)
+  local inBG = inBattleground()
+  local name = inBG and bgName()
+  if b and (not inBG or b.name ~= name) then
+    finishBG(s, b)
+    b.finish = b.ended or now()
+    if not b.result then b.result = "left" end
+    s.bgNow, b = nil, nil
+  end
+  if inBG and name and not b then
+    s.bgs = s.bgs or {}
+    s.bgs[#s.bgs + 1] = { name = name, start = now(), finish = now(), xp = 0, money = 0, deaths = 0,
+      hkStart = readHK(), faction = FACTION_INDEX[(safe(UnitFactionGroup, "player"))], with = {} }
+    s.bgNow = #s.bgs
+    requestScores()
+  end
+  b = currentBG(s)
+  if b then
+    b.finish = b.ended or now()
+    local hk = readHK()
+    if hk and b.hkStart and hk >= b.hkStart then b.hkGained = hk - b.hkStart end
+    for _, n in ipairs(s.groupNow or {}) do b.with[n] = true end
+  end
+end
+ns.CheckBG = function() if session then checkBG(session) end end
+
 local function checkInstance(s)
+  checkBG(s)
   local kind = readInstance()
   local zone = readZone()
   local d = s.dungeonNow and s.dungeons and s.dungeons[s.dungeonNow]
@@ -902,6 +1061,41 @@ end
 
 function ns.LifetimeHK() return readHK() end
 
+-- battleground matches over all sessions, oldest first. Coming back into the
+-- same battleground within 5 minutes (a disconnect) continues the match.
+function ns.BGGames()
+  if not char then return {} end
+  local all = {}
+  for _, s in ipairs(profileSessions()) do
+    for _, b in ipairs(s.bgs or {}) do all[#all + 1] = { b = b, live = (s == session and currentBG(s) == b) } end
+  end
+  table.sort(all, function(a, b) return a.b.start < b.b.start end)
+  local games = {}
+  for _, v in ipairs(all) do
+    local b, last = v.b, games[#games]
+    if last and last.name == b.name and (last.result == "left" or last.result == nil) and b.start - last.finish < 5 * 60 then
+      last.finish = math.max(last.finish, v.live and now() or (b.finish or b.start))
+      last.result, last.ended = b.result or (v.live and "playing" or "left"), b.ended
+      last.xp, last.money, last.deaths = last.xp + (b.xp or 0), last.money + (b.money or 0), last.deaths + (b.deaths or 0)
+      last.hkGained = (last.hkGained or 0) + (b.hkGained or 0)
+      if b.me then last.me, last.teams, last.kbRank, last.hkRank, last.faction = b.me, b.teams, b.kbRank, b.hkRank, b.faction end
+      for n in pairs(b.with or {}) do last.with[ns.NormalizeName(n)] = true end
+      last.live = v.live or nil
+    else
+      local g = {}
+      for k, x in pairs(b) do g[k] = x end
+      g.with = {}
+      for n in pairs(b.with or {}) do g.with[ns.NormalizeName(n)] = true end
+      g.xp, g.money, g.deaths = b.xp or 0, b.money or 0, b.deaths or 0
+      g.finish = v.live and now() or (b.finish or b.start)
+      g.live = v.live or nil
+      if not g.result then g.result = v.live and "playing" or "left" end
+      games[#games + 1] = g
+    end
+  end
+  return games
+end
+
 -- dungeon runs over all sessions, oldest first. Going back in within 20 min
 -- (after a wipe or a corpse run) counts as the same run.
 function ns.DungeonRuns()
@@ -1116,6 +1310,29 @@ function H.ADDON_LOADED(name)
   if ns.OnLoaded then ns.OnLoaded() end
 end
 
+-- battleground scoreboard and match end
+function H.UPDATE_BATTLEFIELD_SCORE()
+  local b = currentBG(session)
+  if not b then return end
+  readScore(b)
+  local w = readWinner()
+  if w ~= nil then finishBG(session, b, w) end
+  changed()
+end
+
+function H.PVP_MATCH_COMPLETE(winner)
+  local b = currentBG(session)
+  if not b then return end
+  finishBG(session, b, num(winner))
+  requestScores()
+  changed()
+end
+
+function H.UPDATE_BATTLEFIELD_STATUS()
+  local b = currentBG(session)
+  if b and readWinner() ~= nil then finishBG(session, b); requestScores(); changed() end
+end
+
 function H.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
   if isInitialLogin or isReloadingUi or not session then
     startOrResume(isReloadingUi and not isInitialLogin)
@@ -1157,6 +1374,8 @@ function H.PLAYER_XP_UPDATE(unit)
       session.xpGained = session.xpGained + d
       local dg = currentDungeon(session)
       if dg then dg.xp = (dg.xp or 0) + d end
+      local bg = currentBG(session)
+      if bg then bg.xp = (bg.xp or 0) + d end
     end
   end
   xpState = { lvl, xp, max }
@@ -1471,6 +1690,8 @@ function H.PLAYER_DEAD()
   session.deaths = session.deaths + 1
   local dg = currentDungeon(session)
   if dg then dg.deaths = (dg.deaths or 0) + 1 end
+  local bg = currentBG(session)
+  if bg then bg.deaths = (bg.deaths or 0) + 1 end
   local killer, unit = guessKiller()
   if killer then
     session.pvpDeaths = (session.pvpDeaths or 0) + 1
@@ -1520,7 +1741,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(TICK_SECONDS, function() updateEnd(); pcall(checkKills); pcall(checkAFK) end)
+  C_Timer.NewTicker(TICK_SECONDS, function()
+    updateEnd(); pcall(checkKills); pcall(checkAFK)
+    if session and currentBG(session) then pcall(checkBG, session); requestScores() end
+  end)
 end
 
 function ns.NewRun()
