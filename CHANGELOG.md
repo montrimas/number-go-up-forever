@@ -1,11 +1,16 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed battleground results: every match was saved as a win that lasted one second, because the game reports a winner as soon as a match starts. Matches from 1.1.0 show "result not recorded" and don't count toward win rate or time; their kills and honor still count.
+- Fixed scoreboard numbers sometimes going blank during a match.
+- Each battleground row shows the reputation you gain there (Frostwolf Clan, Warsong Outriders, The Defilers, Darkspear Raiders, or the Alliance ones): total, average a match and your standing.
+- "Played with" in battlegrounds only lists friends you track, not the whole raid.
+
 ## 1.1.0
 
 - New Battlegrounds page: one row each for Warsong Gulch, Arathi Basin, Darkspear Islands and Alterac Valley with your win rate, honor and Marks of Honor, average and best killing blows, honorable kills, deaths and K/D, average time and fastest win, objectives (flags, bases) and your last results. Totals across all of them at the top. Reads the scoreboard at the end of each match. Open it from the sidebar or with /ngu bg.
 - Battleground kills and deaths are kept apart from world PvP. This run, History, Progress, the PvP page, the recap, Share and what friends see count world PvP only; battlegrounds have their own page. Runs from before are split using the fight log. No kill messages inside battlegrounds.
-
-- Each battleground row shows the reputation you gain there (Frostwolf Clan, Warsong Outriders, The Defilers, Darkspear Raiders, or the Alliance ones): total, average a match and your standing.
 
 ## 1.0.2
 
