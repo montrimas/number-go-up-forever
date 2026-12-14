@@ -130,10 +130,13 @@ def main():
         g2.Click("Got it")
     lua2.execute('SlashCmdList.NUMBERGOUP("bg")')
     d = g2.Dump(f)
-    for want in ["Battlegrounds", "Matches | 4", "Win rate | 67%", "2-1", "Killing blows | 11",
-                 "Won  Warsong Gulch", "Lost  Warsong Gulch", "Left  Arathi Basin",
-                 "By battleground", "Warsong Gulch | x3", "67% won",
-                 "Most killing blows | 6", "Most honor | 310", "Longest win streak | 1", "Fastest win"]:
+    for want in ["Battlegrounds", "Matches | 4", "Win rate | 67% | 2-1", "Honor | 770", "Marks of Honor | 7",
+                 "Killing blows | 11",
+                 "Warsong Gulch | 3 matches", "avg Flags captured 1.0", "Win rate | 67% | 2 won  ·  1 lost",
+                 "avg 257  ·  7 marks", "Killing blows | 3.7 | a match  ·  best 6  ·  11 total",
+                 "Honorable kills | 19.0", "K/D 1.4", "fastest win 13m",
+                 "Arathi Basin | 1 match", "0 won  ·  0 lost  ·  1 left",
+                 "Darkspear Islands | Not played yet.", "Alterac Valley | Not played yet."]:
         assert want in d, (want, d[d.find("Battlegrounds"):][:1500])
     assert g2.NumberGoUpDB.lastError is None, g2.NumberGoUpDB.lastError
     print("ok - page:", d[d.find("Matches |"):][:200])
@@ -143,8 +146,17 @@ def main():
     games = list(ns2.BGGames().values())
     assert games[-1].result == "playing" and games[-1].live, games[-1].result
     lua2.execute('NumberGoUpFrame:Hide(); SlashCmdList.NUMBERGOUP("bg")')
-    assert "Playing  Arathi Basin" in g2.Dump(f)
+    assert "Arathi Basin | 2 matches" in g2.Dump(f)
     print("ok - live match shows as Playing")
+    lua2.execute("""
+      LeaveBG(); Wait(60)
+      EnterBG("Battle for the Darkspear Islands"); Wait(600)
+      WINNER = 0; Fire("UPDATE_BATTLEFIELD_SCORE"); Wait(20); LeaveBG(); Wait(30); WINNER = nil
+      NumberGoUpFrame:Hide(); SlashCmdList.NUMBERGOUP("bg")
+    """)
+    d = g2.Dump(f)
+    assert "Darkspear Islands | 1 match" in d, d[d.find("Darkspear"):][:300]
+    print("ok - 'Battle for the Darkspear Islands' goes in the Darkspear Islands row")
 
 
 OLD_SESSION = r"""NumberGoUpDB = { version = 3, characters = { ["Balys"] = { name = "Balys", realm = "", fullName = "Balys Sruoga",

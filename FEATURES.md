@@ -16,7 +16,7 @@ Pages are in a sidebar on the left, grouped:
 **Activity**
 - **Dungeons:** every dungeon run with time, XP, gold, deaths, bosses, group and loot. Average and best time per dungeon.
 - **PvP:** kills, deaths, K/D, kill streaks, a K/D-by-class chart, nemesis, favourite victim, rival, revenge kills, a fight log, fights by zone, duels.
-- **Battlegrounds:** every match with the result, your killing blows, honorable kills, deaths, honor, damage, healing and objectives from the scoreboard, your rank on your team and both teams' totals. Win rate and averages per battleground, records and win streaks.
+- **Battlegrounds:** a row each for Warsong Gulch, Arathi Basin, Darkspear Islands and Alterac Valley: win rate, honor and Marks of Honor, killing blows, honorable kills, deaths and K/D, time, objectives and your last results. Totals across all of them at the top. Battleground kills are kept apart from world PvP.
 - **Economy:** where gold came from and went (loot, quests, vendors, auctions, repairs, training, flights, mail, trades), gathered trade goods and their value, auction sales.
 
 **Social**
