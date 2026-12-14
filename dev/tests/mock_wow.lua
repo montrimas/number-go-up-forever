@@ -11,6 +11,7 @@ STATE = {
 local tickers = {}
 
 function time() return STATE.now end
+function GetTime() return STATE.now end
 PRINTED, SENT = {}, {}
 function print(...)
   local parts = {}

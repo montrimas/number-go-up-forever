@@ -6,7 +6,7 @@
 --   Friends   - friends you track (their addon shares with yours in the background)
 -- Plus a recap popup (/ngu recap) and a one-line share to chat (/ngu share).
 
-local _, ns = ...
+local ADDON_NAME, ns = ...
 
 local W, H = 700, 630 -- page area plus padding; the sidebar adds SIDE to the window width
 local SIDE = 150
@@ -240,6 +240,53 @@ local function itemTooltip(owner, link)
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
   pcall(GameTooltip.SetHyperlink, GameTooltip, link)
   GameTooltip:Show()
+end
+
+-- which addons use the most CPU and memory right now (the game's addon profiler)
+function ns.PrintPerf()
+  local function call(f, ...) if not f then return end local ok, a = pcall(f, ...) if ok then return a end end
+  local names = {}
+  local n = call(C_AddOns and C_AddOns.GetNumAddOns) or call(GetNumAddOns) or 0
+  for i = 1, n do
+    local name = call(C_AddOns and C_AddOns.GetAddOnInfo, i) or call(GetAddOnInfo, i)
+    local loaded = name and (call(C_AddOns and C_AddOns.IsAddOnLoaded, name) or call(IsAddOnLoaded, name))
+    if loaded then names[#names + 1] = name end
+  end
+  call(UpdateAddOnMemoryUsage)
+  local P, M = C_AddOnProfiler, Enum and Enum.AddOnProfilerMetric
+  local prof = P and P.GetAddOnMetric and M and M.RecentAverageTime and (not P.IsEnabled or call(P.IsEnabled) ~= false)
+  local rows = {}
+  for _, name in ipairs(names) do
+    local r = { name = name, mem = call(GetAddOnMemoryUsage, name) }
+    if prof then
+      r.recent = call(P.GetAddOnMetric, name, M.RecentAverageTime)
+      r.peak = M.PeakTime and call(P.GetAddOnMetric, name, M.PeakTime)
+    end
+    rows[#rows + 1] = r
+  end
+  local key = prof and "recent" or "mem"
+  table.sort(rows, function(a, b) return (a[key] or 0) > (b[key] or 0) end)
+  print(PREFIX .. (prof and "addons by CPU right now (ms per frame, recent average):" or
+    "the game's addon profiler isn't available here; addons by memory:"))
+  local function line(i, r)
+    local cpu = r.recent and string.format("%.2f ms", r.recent) or ""
+    local peak = r.peak and string.format("  peak %.0f ms", r.peak) or ""
+    local mem = r.mem and string.format("  %.1f MB", r.mem / 1024) or ""
+    local mine = r.name == ADDON_NAME and "|cff66bbff  <- Number Go Up|r" or ""
+    print(string.format("  %d. %s  %s%s%s%s", i, r.name, cpu, peak, mem, mine))
+  end
+  local shownMine = false
+  for i = 1, math.min(8, #rows) do
+    line(i, rows[i])
+    if rows[i].name == ADDON_NAME then shownMine = true end
+  end
+  if not shownMine then
+    for i, r in ipairs(rows) do if r.name == ADDON_NAME then line(i, r) end end
+  end
+  if prof and M.RecentAverageTime and P.GetOverallMetric then
+    local all = call(P.GetOverallMetric, M.RecentAverageTime)
+    if all then print(string.format("  all addons together: %.2f ms per frame", all)) end
+  end
 end
 
 local function textTooltip(owner, lines)
@@ -3607,6 +3654,8 @@ SlashCmdList.NUMBERGOUP = function(input)
     ns.ShowTab("pvp")
   elseif cmd == "bg" or cmd == "battlegrounds" then
     ns.ShowTab("bg")
+  elseif cmd == "perf" then
+    ns.PrintPerf()
   elseif cmd == "dungeons" then
     ns.ShowTab("dungeons")
   elseif cmd == "economy" then
@@ -3644,6 +3693,7 @@ SlashCmdList.NUMBERGOUP = function(input)
     print("  /ngu dungeons - every dungeon run with time, XP, bosses and loot")
     print("  /ngu pvp - kills, deaths, rivals and K/D by class")
     print("  /ngu bg - battleground matches, win rate and records")
+    print("  /ngu perf - which addons use the most CPU and memory right now")
     print("  /ngu toasts - turn the on-screen kill messages on/off")
     print("  /ngu settings - open the settings (or click the gear in the window)")
     print("  /ngu sharing - turn sharing your progress with friends on/off")

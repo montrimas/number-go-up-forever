@@ -587,10 +587,12 @@ local BG_REP = {
   darkspear = { { "Darkspear Raiders" }, { "Theramore Expeditionary Force" } },
 }
 local repIDs = {} -- faction name -> ID, found by name when we don't know it
+local repMiss = {} -- faction name -> when a lookup by name last failed
 
 -- your standing with a faction: total reputation and the standing's name
 local function readFaction(name, id)
   id = id or repIDs[name]
+  if not id and repMiss[name] and GetTime() - repMiss[name] < 60 then return end
   if not id then
     -- look it up by name in the reputation list
     local n = num(C_Reputation and C_Reputation.GetNumFactions and safe(C_Reputation.GetNumFactions))
@@ -606,6 +608,7 @@ local function readFaction(name, id)
       end
       if fname == name and fid then id = fid; repIDs[name] = fid; break end
     end
+    if not id then repMiss[name] = GetTime() end
   end
   if not id then return end
   local data = C_Reputation and C_Reputation.GetFactionDataByID and safe(C_Reputation.GetFactionDataByID, id)
@@ -1481,11 +1484,16 @@ function H.UPDATE_FACTION()
   if b then readRep(b) end
 end
 
+local lastScoreRead = 0
 function H.UPDATE_BATTLEFIELD_SCORE()
   local b = currentBG(session)
   if not b then return end
-  readScore(b)
+  -- the scoreboard can update every second while it's open; read it every
+  -- 10 seconds at most, and always once the match is over
   local w = readWinner(b)
+  if w == nil and GetTime() - lastScoreRead < 10 then return end
+  lastScoreRead = GetTime()
+  readScore(b)
   if w ~= nil then finishBG(session, b, w) end
   changed()
 end
@@ -1747,11 +1755,18 @@ ns.CheckKills = checkKills
 
 local function checkSoon() if C_Timer and C_Timer.After then C_Timer.After(1.5, checkKills) else checkKills() end end
 
-function H.PLAYER_TARGET_CHANGED() noteEnemy("target") end
-function H.UPDATE_MOUSEOVER_UNIT() noteEnemy("mouseover") end
-function H.NAME_PLATE_UNIT_ADDED(unit) if type(unit) == "string" and not isSecret(unit) then noteEnemy(unit) end end
-function H.NAME_PLATE_UNIT_REMOVED(unit) if type(unit) == "string" and not isSecret(unit) then noteEnemy(unit) end end
+-- inside a battleground the scoreboard covers kills, so none of this runs there
+local function inBGNow() return session and session.bgNow ~= nil end
+function H.PLAYER_TARGET_CHANGED() if not inBGNow() then noteEnemy("target") end end
+function H.UPDATE_MOUSEOVER_UNIT() if not inBGNow() then noteEnemy("mouseover") end end
+function H.NAME_PLATE_UNIT_ADDED(unit)
+  if not inBGNow() and type(unit) == "string" and not isSecret(unit) then noteEnemy(unit) end
+end
+function H.NAME_PLATE_UNIT_REMOVED(unit)
+  if not inBGNow() and type(unit) == "string" and not isSecret(unit) then noteEnemy(unit) end
+end
 function H.UNIT_HEALTH(unit)
+  if inBGNow() then return end
   if unit ~= "target" and unit ~= "focus" and not (type(unit) == "string" and unit:find("^nameplate")) then return end
   if safe(UnitIsDeadOrGhost, unit) == true then noteEnemy(unit) end
 end
@@ -1772,9 +1787,16 @@ end
 
 function H.CHAT_MSG_COMBAT_HONOR_GAIN(msg)
   if not session or not msg then return end
-  if isSecret(msg) then noteHonorLine("secret"); checkSoon(); return end
+  if isSecret(msg) then
+    if not inBGNow() then noteHonorLine("secret"); checkSoon() end
+    return
+  end
   local args = matchAny(HONOR, msg)
-  if not (args and args[1]) then noteHonorLine("unmatched", msg); checkSoon(); return end
+  if not (args and args[1]) then
+    -- bonus honor ("You have been awarded 1 Honor.") isn't a kill
+    if not inBGNow() and not msg:find("^You have been awarded") then noteHonorLine("unmatched", msg); checkSoon() end
+    return
+  end
   noteHonorLine("matched")
   local name = ns.NormalizeName(args[1])
   -- the counter beat chat to it and we guessed: put the right name on that kill

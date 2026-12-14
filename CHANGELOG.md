@@ -6,6 +6,8 @@
 - Fixed scoreboard numbers sometimes going blank during a match.
 - Each battleground row shows the reputation you gain there (Frostwolf Clan, Warsong Outriders, The Defilers, Darkspear Raiders, or the Alliance ones): total, average a match and your standing.
 - "Played with" in battlegrounds only lists friends you track, not the whole raid.
+- Lighter in battlegrounds: the scoreboard is read at most every 10 seconds, and kill tracking that battlegrounds don't need is off there.
+- New /ngu perf: which addons use the most CPU and memory right now, from the game's addon profiler.
 
 ## 1.1.0
 
