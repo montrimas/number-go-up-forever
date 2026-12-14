@@ -734,15 +734,20 @@ local function renderRun(p, r, isPast, runs, index)
     "Spent and other: " .. coins(net - r.moneyLooted - r.moneyFromQuests, true),
   })
   t[3]:Set("Mobs killed", comma(r.kills), comma(r.xpFromKills) .. " XP" .. (other > 0 and ("  ·  " .. comma(other) .. " other XP") or ""))
+  local pkTip = {
+    "Player kills (world PvP)",
+    "Honorable kills credited to you, plus enemy players",
+    "that were dead when your fight ended.",
+    "Deaths to players are a best guess: your target or",
+    "an enemy player targeting you when you died.",
+  }
+  if (r.bgKills or 0) + (r.bgDeaths or 0) > 0 then
+    pkTip[#pkTip + 1] = GREY .. "Battlegrounds: " .. r.bgKills .. " kills, " .. r.bgDeaths ..
+      " deaths (not counted here, see Battlegrounds)|r"
+  end
+  if duelSummary(r) then pkTip[#pkTip + 1] = "Duels: " .. duelSummary(r) end
   t[4]:Set("Player kills", (r.pvpKills > 0 and GREEN or "") .. r.pvpKills .. (r.pvpKills > 0 and "|r" or ""),
-    r.pvpDeaths .. (r.pvpDeaths == 1 and " death" or " deaths") .. " to players", {
-      "Player kills",
-      "Honorable kills credited to you, plus enemy players",
-      "that were dead when your fight ended.",
-      "Deaths to players are a best guess: your target or",
-      "an enemy player targeting you when you died.",
-      duelSummary(r) and ("Duels: " .. duelSummary(r)) or nil,
-    })
+    r.pvpDeaths .. (r.pvpDeaths == 1 and " death" or " deaths") .. " to players", pkTip)
   t[5]:Set("Quests", r.quests, comma(r.xpFromQuests) .. " XP")
   local ilvl = (r.startIlvl and r.endIlvl and r.endIlvl ~= r.startIlvl)
     and ("item level " .. r.startIlvl .. " -> " .. r.endIlvl) or (r.endIlvl and ("item level " .. r.endIlvl) or "")
@@ -2347,6 +2352,7 @@ end
 ns.ShowToast = showToast
 
 function ns.OnFight(f)
+  if f.bg then return end -- battlegrounds have their own page; no kill messages there
   local all = ns.AllFights()
   local who = (f.name == "?" and "someone" or f.name)
   local bits = {}

@@ -451,6 +451,21 @@ local function bgName()
 end
 
 local function currentBG(s) return s and s.bgNow and s.bgs and s.bgs[s.bgNow] end
+
+-- follow the game's honor counter; what it gains inside a battleground is
+-- kept apart (hkBG) so world PvP numbers don't include battleground kills
+local function trackHK()
+  local s = session
+  if not s or not s.hkStart then return end
+  local hk = readHK()
+  if not hk or hk < s.hkStart then return end
+  if s.hkLast and hk > s.hkLast and inBattleground() then s.hkBG = (s.hkBG or 0) + (hk - s.hkLast) end
+  s.hkLast = hk
+  s.hkKills = hk - s.hkStart
+end
+
+-- honorable kills outside battlegrounds this session
+local function worldHK(s) return math.max(0, (s.hkKills or 0) - (s.hkBG or 0)) end
 ns.CurrentBG = function() return currentBG(session) end
 
 -- every line of the scoreboard: name, faction, KB, HK, deaths, honor, damage, healing, objectives
@@ -581,6 +596,7 @@ local function checkBG(s)
     requestScores()
   end
   b = currentBG(s)
+  if inBG then trackHK() end
   if b then
     b.finish = b.ended or now()
     local hk = readHK()
@@ -645,7 +661,7 @@ local function newSession()
     xpGained = 0, xpFromKills = 0, xpFromQuests = 0,
     moneyFromQuests = 0, moneyLooted = 0,
     kills = 0, deaths = 0, quests = 0, duelsWon = 0, duelsLost = 0,
-    pvpKills = 0, pvpDeaths = 0, victims = {}, killers = {}, hkStart = readHK(),
+    pvpKills = 0, pvpDeaths = 0, victims = {}, killers = {}, hkStart = readHK(), pvpSplit = 1,
     mobs = {}, duels = {}, levels = {}, gearChanges = {}, zones = {},
     zoneNow = readZone(), zoneSince = now(), levelPlay = {}, levelZones = {}, levelTrackFrom = now(),
     group = {}, groupNow = readGroup(), groupSince = now(), dungeons = {},
@@ -717,8 +733,45 @@ end
 
 -- earlier versions saved zeros at logout; fill those from the next session's
 -- start (or the session's own start) so old runs show sensible numbers
+-- sessions from before battleground kills were kept apart: use the fight
+-- log (and battleground visits) to move them out of the world PvP counts
+local function splitBGKills(s)
+  if s.pvpSplit then return end
+  s.pvpSplit = 1
+  local kills, honorable, deaths = 0, 0, 0
+  for _, f in ipairs(s.fights or {}) do
+    if f.bg then
+      local name = f.name and ns.NormalizeName(f.name)
+      if f.kind == "kill" then
+        kills = kills + 1
+        if f.honorable then honorable = honorable + 1 end
+        if name and s.victims and s.victims[f.name] then
+          s.victims[f.name] = s.victims[f.name] - 1
+          if s.victims[f.name] <= 0 then s.victims[f.name] = nil end
+        end
+      elseif f.kind == "death" then
+        deaths = deaths + 1
+        if s.killers and s.killers[f.name] then
+          s.killers[f.name] = s.killers[f.name] - 1
+          if s.killers[f.name] <= 0 then s.killers[f.name] = nil end
+        end
+      end
+    end
+  end
+  local hkInBGs = 0
+  for _, b in ipairs(s.bgs or {}) do hkInBGs = hkInBGs + (b.hkGained or 0) end
+  s.pvpKills = math.max(0, (s.pvpKills or 0) - kills)
+  if s.honorNamed then s.honorNamed = math.max(0, s.honorNamed - honorable) end
+  if s.greyKills then s.greyKills = math.max(0, s.greyKills - (kills - honorable)) end
+  s.pvpDeaths = math.max(0, (s.pvpDeaths or 0) - deaths)
+  s.bgKills = (s.bgKills or 0) + kills
+  s.bgDeaths = (s.bgDeaths or 0) + deaths
+  s.hkBG = math.max(s.hkBG or 0, honorable, hkInBGs)
+end
+
 local function repairSessions(list)
   for i, s in ipairs(list) do
+    splitBGKills(s)
     local nxt = list[i + 1]
     if (s.endXPMax or 0) == 0 and (s.startXPMax or 0) > 0 then
       local src = (nxt and (nxt.startXPMax or 0) > 0) and nxt or s
@@ -755,7 +808,7 @@ local function mergeRun(list, first, last)
     endRested = z.endRested or 0, startIlvl = a.startIlvl, endIlvl = z.endIlvl,
     xpGained = 0, xpFromKills = 0, xpFromQuests = 0, moneyFromQuests = 0, moneyLooted = 0,
     kills = 0, deaths = 0, quests = 0, duelsWon = 0, duelsLost = 0,
-    pvpKills = 0, pvpDeaths = 0, victims = {}, killers = {},
+    pvpKills = 0, pvpDeaths = 0, victims = {}, killers = {}, bgKills = 0, bgDeaths = 0,
     mobs = {}, duels = {}, levels = {}, gearChanges = {}, zones = {}, group = {}, dungeons = {},
     profStart = a.profStart or {}, profEnd = z.profEnd or {},
     first = first, last = last,
@@ -774,12 +827,15 @@ local function mergeRun(list, first, last)
     end
     for mob, n in pairs(s.mobs or {}) do inc(r.mobs, mob, n) end
     -- named kills from chat, or the honor counter if it saw more (hidden chat)
+    -- world PvP only; battleground kills and deaths are counted apart
     local honorable = s.honorNamed or ((s.pvpKills or 0) - (s.greyKills or 0))
-    r.pvpKills = r.pvpKills + math.max(honorable, s.hkKills or 0) + (s.greyKills or 0)
+    r.pvpKills = r.pvpKills + math.max(honorable, worldHK(s)) + (s.greyKills or 0)
     r.pvpDeaths = r.pvpDeaths + (s.pvpDeaths or 0)
+    r.bgKills = r.bgKills + math.max(s.bgKills or 0, s.hkBG or 0)
+    r.bgDeaths = r.bgDeaths + (s.bgDeaths or 0)
     for name, n in pairs(s.victims or {}) do inc(r.victims, ns.NormalizeName(name), n) end
     r.fights = r.fights or {}
-    for _, f in ipairs(s.fights or {}) do r.fights[#r.fights + 1] = f end
+    for _, f in ipairs(s.fights or {}) do if not f.bg then r.fights[#r.fights + 1] = f end end
     for name, n in pairs(s.killers or {}) do inc(r.killers, ns.NormalizeName(name), n) end
     for zone, n in pairs(s.zones or {}) do inc(r.zones, zone, n) end
     if s == session and s.zoneNow and s.zoneSince then inc(r.zones, s.zoneNow, math.max(0, now() - s.zoneSince)) end
@@ -1054,7 +1110,8 @@ function ns.AllFights()
   -- sessions are in time order and so are their fights; keep that order
   local out = {}
   for _, s in ipairs(profileSessions()) do
-    for _, f in ipairs(s.fights or {}) do out[#out + 1] = f end
+    -- world PvP: battleground fights have their own page
+    for _, f in ipairs(s.fights or {}) do if not f.bg then out[#out + 1] = f end end
   end
   return out
 end
@@ -1499,9 +1556,16 @@ local function countPvpKill(name, honorable, info, guessed)
     if recentKill[k] and now() - recentKill[k] < 30 then return end
     recentKill[k] = now()
   end
+  trackHK()
+  if inBattleground() then
+    -- battleground kills: their own count, kept out of world PvP
+    session.bgKills = (session.bgKills or 0) + 1
+    logFight("kill", name, not unknown and findUnit(name) or nil, { honorable = honorable or nil }, info)
+    changed()
+    return
+  end
   if honorable == nil then -- seen via target: honorable if the counter moved past what we've named
-    local hk = readHK()
-    honorable = hk and session.hkStart and (hk - session.hkStart) > (session.honorNamed or 0) or false
+    honorable = worldHK(session) > (session.honorNamed or 0)
   end
   if honorable then session.honorNamed = (session.honorNamed or 0) + 1
   else session.greyKills = (session.greyKills or 0) + 1 end
@@ -1553,10 +1617,9 @@ end
 -- the honor counter went up more than chat told us: count the rest
 local function checkKills()
   if not session or not session.hkStart then return end
-  local hk = readHK()
-  if not hk or hk < session.hkStart then return end
-  session.hkKills = hk - session.hkStart
-  local missing = session.hkKills - (session.honorNamed or 0)
+  trackHK()
+  if inBattleground() then return end -- the scoreboard has battleground kills
+  local missing = worldHK(session) - (session.honorNamed or 0)
   for _ = 1, math.min(missing, 10) do
     local e = pickVictim()
     if e then
@@ -1601,8 +1664,8 @@ function H.CHAT_MSG_COMBAT_HONOR_GAIN(msg)
   noteHonorLine("matched")
   local name = ns.NormalizeName(args[1])
   -- the counter beat chat to it and we guessed: put the right name on that kill
-  local hk = readHK()
-  if hk and session.hkStart and (hk - session.hkStart) <= (session.honorNamed or 0) then
+  trackHK()
+  if not inBattleground() and worldHK(session) <= (session.honorNamed or 0) then
     for i = #(session.fights or {}), 1, -1 do
       local f = session.fights[i]
       if now() - f.t > 30 then break end
@@ -1649,8 +1712,8 @@ function H.BOSS_KILL(_, name) bossKilled(name) end
 
 function H.PLAYER_PVP_KILLS_CHANGED()
   if not session then return end
-  local hk = readHK()
-  if hk and session.hkStart and hk >= session.hkStart then session.hkKills = hk - session.hkStart; changed() end
+  trackHK()
+  changed()
   checkSoon()
 end
 
@@ -1693,7 +1756,10 @@ function H.PLAYER_DEAD()
   local bg = currentBG(session)
   if bg then bg.deaths = (bg.deaths or 0) + 1 end
   local killer, unit = guessKiller()
-  if killer then
+  if killer and (bg or inBattleground()) then
+    session.bgDeaths = (session.bgDeaths or 0) + 1
+    logFight("death", killer, unit)
+  elseif killer then
     session.pvpDeaths = (session.pvpDeaths or 0) + 1
     session.killers = session.killers or {}
     inc(session.killers, killer)

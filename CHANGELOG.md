@@ -3,6 +3,7 @@
 ## 1.1.0
 
 - New Battlegrounds page: every match with the result (won, lost or left), your killing blows, honorable kills, deaths, honor, damage, healing and objectives (flags, bases) from the scoreboard, where you placed on your team, both teams' totals and their top player, XP and gold, and who from your group was there. Also win rate, averages and fastest win per battleground, records and win streaks. Open it from the sidebar or with /ngu bg.
+- Battleground kills and deaths are kept apart from world PvP. This run, History, Progress, the PvP page, the recap, Share and what friends see count world PvP only; battlegrounds have their own page. Runs from before are split using the fight log. No kill messages inside battlegrounds.
 
 ## 1.0.2
 

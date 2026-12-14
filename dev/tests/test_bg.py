@@ -147,5 +147,74 @@ def main():
     print("ok - live match shows as Playing")
 
 
+OLD_SESSION = r"""NumberGoUpDB = { version = 3, characters = { ["Balys"] = { name = "Balys", realm = "", fullName = "Balys Sruoga",
+  sessions = { { start = 1796000000, finish = 1796003600, startLevel = 40, startXP = 0, startXPMax = 50000,
+    endLevel = 40, endXP = 100, endXPMax = 50000, startMoney = 0, endMoney = 0, xpGained = 100, kills = 0,
+    deaths = 2, quests = 0, duelsWon = 0, duelsLost = 0,
+    pvpKills = 3, honorNamed = 3, hkKills = 3, pvpDeaths = 2, hkStart = 50,
+    victims = { ["World Guy"] = 1, ["Bg One"] = 1, ["Bg Two"] = 1 }, killers = { ["Ganker"] = 1, ["?"] = 1 },
+    fights = {
+      { t = 1796000100, kind = "kill", name = "World Guy", honorable = true },
+      { t = 1796000200, kind = "kill", name = "Bg One", honorable = true, bg = true },
+      { t = 1796000300, kind = "kill", name = "Bg Two", honorable = true, bg = true },
+      { t = 1796000400, kind = "death", name = "Ganker" },
+      { t = 1796000500, kind = "death", name = "?", bg = true },
+    } } } } }, settings = {} }"""
+
+
+def split_test():
+    lua, ns = T.client(None, None, "Balys", 1796300000, "OLD_LOADED = false; STATE.hk = 100")
+    g = lua.globals()
+    lua.execute(SCOREBOARD)
+    lua.execute("""
+      -- world: one named kill, one death
+      HonorKill("World Guy", false, "Mage", 40)
+      Wait(60)
+      STATE.target = { name = "Ganker", class = "Rogue", level = 45, enemy = true, player = true }
+      Fire("PLAYER_DEAD"); STATE.target = nil
+      Wait(60)
+      -- battleground: three honorable kills (one named in chat), one death
+      EnterBG("Warsong Gulch"); Wait(60)
+      STATE.hk = STATE.hk + 1; Fire("PLAYER_PVP_KILLS_CHANGED"); Wait(3)
+      STATE.hk = STATE.hk + 1; Fire("PLAYER_PVP_KILLS_CHANGED"); Wait(3)
+      STATE.hk = STATE.hk + 1
+      Fire("CHAT_MSG_COMBAT_HONOR_GAIN", "Ally Dude dies, honorable kill Rank: Scout (Estimated Honor Points: 12)")
+      Fire("PLAYER_PVP_KILLS_CHANGED"); Wait(3)
+      Fire("PLAYER_DEAD")
+      Wait(60); LeaveBG(); Wait(60)
+    """)
+    runs = ns.GetRuns()
+    r = runs[ns.LiveIndex(runs)]
+    assert r.pvpKills == 1 and r.pvpDeaths == 1, ("world", r.pvpKills, r.pvpDeaths)
+    assert r.bgKills == 3 and r.bgDeaths == 1, ("bg", r.bgKills, r.bgDeaths)
+    assert [f.name for f in r.fights.values()] == ["World Guy", "Ganker"], [f.name for f in r.fights.values()]
+    assert [f.name for f in ns.AllFights().values()] == ["World Guy", "Ganker"]
+    s = ns.GetSession()
+    assert "Ally Dude" not in dict(s.victims or {}), dict(s.victims)
+    t = g.Dump(g.NumberGoUpToast) if g.NumberGoUpToast else ""
+    assert "Ally Dude" not in t, t
+    lua.execute('SlashCmdList.NUMBERGOUP("")')
+    if "Got it" in g.Dump(g.NumberGoUpFrame):
+        g.Click("Got it")
+    g.Click("History")
+    d = g.Dump(g.NumberGoUpFrame)
+    assert "1K 1D" in d, d[d.find("History"):][:600]
+    g.Click("PvP")
+    d = g.Dump(g.NumberGoUpFrame)
+    assert "Player kills | 1" in d and "Ally Dude" not in d, d[d.find("PvP |"):][:600]
+    lua.execute("NumberGoUpFrame:Hide()")
+    print("ok - world PvP: 1 kill, 1 death; battleground: 3 kills, 1 death, kept apart")
+
+    # an old session (before the split) gets its battleground fights moved out
+    lua2, ns2 = T.client(None, OLD_SESSION, "Balys", 1796100000, "OLD_LOADED = false; STATE.hk = 53")
+    r = ns2.GetRuns()[1]
+    assert r.pvpKills == 1 and r.pvpDeaths == 1 and r.bgKills == 2 and r.bgDeaths == 1, \
+        (r.pvpKills, r.pvpDeaths, r.bgKills, r.bgDeaths)
+    assert sorted(dict(r.victims).keys()) == ["World Guy"] and sorted(dict(r.killers).keys()) == ["Ganker"], \
+        (dict(r.victims), dict(r.killers))
+    print("ok - old runs: battleground kills and deaths moved out of world PvP")
+
+
 if __name__ == "__main__":
     main()
+    split_test()
