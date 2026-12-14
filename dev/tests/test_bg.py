@@ -227,6 +227,60 @@ def split_test():
     print("ok - old runs: battleground kills and deaths moved out of world PvP")
 
 
+REP = r"""
+-- reputation: REP[id] = { standing, reaction }; Darkspear Raiders only findable by name
+REP = { [729] = { 3000, 5 }, [889] = { 100, 4 }, [777001] = { 500, 4 } }
+FACTION_STANDING_LABEL4, FACTION_STANDING_LABEL5, FACTION_STANDING_LABEL6 = "Neutral", "Friendly", "Honored"
+C_Reputation = C_Reputation or {}
+C_Reputation.GetFactionDataByID = function(id)
+  local r = REP[id]; if r then return { factionID = id, currentStanding = r[1], reaction = r[2] } end
+end
+C_Reputation.GetNumFactions = function() return 2 end
+C_Reputation.GetFactionDataByIndex = function(i)
+  if i == 1 then return { name = "Orgrimmar", factionID = 76 } end
+  if i == 2 then return { name = "Darkspear Raiders", factionID = 777001 } end
+end
+"""
+
+
+def rep_test():
+    lua, ns = T.client(None, None, "Balys", 1796400000, "OLD_LOADED = false")
+    g = lua.globals()
+    lua.execute(SCOREBOARD)
+    lua.execute(REP)
+    lua.execute("""
+      EnterBG("Alterac Valley"); Wait(600)
+      REP[729][1] = 3300; Fire("UPDATE_FACTION"); Wait(600)
+      REP[729][1] = 3450; REP[729][2] = 5
+      WINNER = 0; Fire("UPDATE_BATTLEFIELD_SCORE"); Wait(20); LeaveBG(); Wait(30); WINNER = nil
+      EnterBG("Alterac Valley"); Wait(900)
+      REP[729][1] = 3700
+      WINNER = 1; Fire("UPDATE_BATTLEFIELD_SCORE"); Wait(20)
+      REP[729][1] = 3720; REP[729][2] = 6
+      LeaveBG(); Wait(30); WINNER = nil
+      EnterBG("Battle for the Darkspear Islands"); Wait(600)
+      REP[777001][1] = 800
+      LeaveBG(); Wait(30)
+    """)
+    games = list(ns.BGGames().values())
+    av = [x for x in games if x.name == "Alterac Valley"]
+    assert [x.rep.now - x.rep.start for x in av] == [450, 270], [(x.rep.start, x.rep.now) for x in av]
+    assert av[0].rep.name == "Frostwolf Clan"
+    ds = games[-1]
+    assert ds.rep.name == "Darkspear Raiders" and ds.rep.now - ds.rep.start == 300, (ds.rep.name, ds.rep.start, ds.rep.now)
+    lua.execute('SlashCmdList.NUMBERGOUP("bg")')
+    f = g.NumberGoUpFrame
+    if "Got it" in g.Dump(f):
+        g.Click("Got it")
+    lua.execute('SlashCmdList.NUMBERGOUP("bg")')
+    d = g.Dump(f)
+    assert "Frostwolf Clan  +720  ·  +360 a match  ·  Honored" in d, d[d.find("Alterac"):][:400]
+    assert "Darkspear Raiders  +300" in d, d[d.find("Darkspear Islands"):][:300]
+    assert g.NumberGoUpDB.lastError is None, g.NumberGoUpDB.lastError
+    print("ok - Frostwolf Clan +450 and +270 in two AV matches; Darkspear Raiders found by name")
+
+
 if __name__ == "__main__":
     main()
     split_test()
+    rep_test()

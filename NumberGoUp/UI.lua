@@ -1258,6 +1258,11 @@ local function bgStats(games)
       e.deaths = e.deaths + (g.deaths or 0)
     end
     if g.result == "win" and (not e.fastest or g.finish - g.start < e.fastest) then e.fastest = g.finish - g.start end
+    if g.rep and g.rep.now and g.rep.start then
+      e.repGain = (e.repGain or 0) + (g.rep.now - g.rep.start)
+      e.repN = (e.repN or 0) + 1
+      e.repName, e.repReaction = g.rep.name, g.rep.reaction or e.repReaction
+    end
     e.last = g
   end
   e.marks = e.won * MARKS_WIN + e.lost * MARKS_LOSS
@@ -1309,8 +1314,12 @@ local function buildBGPage(p)
     r.info = text(r, "GameFontDisableSmall")
     r.info:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -4)
     r.info:SetWidth(leftW - 14)
+    r.rep = text(r, "GameFontHighlightSmall")
+    r.rep:SetPoint("TOPLEFT", r.info, "BOTTOMLEFT", 0, -5)
+    r.rep:SetWidth(leftW - 14)
+    r.rep:SetJustifyH("LEFT")
     r.obj = text(r, "GameFontHighlightSmall")
-    r.obj:SetPoint("TOPLEFT", r.info, "BOTTOMLEFT", 0, -6)
+    r.obj:SetPoint("TOPLEFT", r.rep, "BOTTOMLEFT", 0, -4)
     r.obj:SetWidth(leftW - 14)
     r.obj:SetJustifyH("LEFT")
     -- last results as small squares, newest on the right
@@ -1378,11 +1387,20 @@ local function renderBG(p)
     r.none:SetText(played and "" or "Not played yet.")
     if not played then
       r.info:SetText("")
+      r.rep:SetText("")
       r.obj:SetText("")
       for _, sq in ipairs(r.strip) do sq:Hide() end
       r.tip = nil
     else
       r.info:SetText(e.n .. (e.n == 1 and " match" or " matches") .. "  ·  last " .. ago(e.last.start))
+      -- the battleground's reputation: gained in its matches, and where you stand now
+      if e.repN then
+        local standing = e.repReaction and _G["FACTION_STANDING_LABEL" .. e.repReaction]
+        r.rep:SetText("|cffffd100" .. e.repName .. "|r  " .. GREEN .. "+" .. comma(e.repGain) .. "|r" ..
+          GREY .. "  ·  +" .. comma(e.repGain / e.repN) .. " a match" .. (standing and ("  ·  " .. standing) or "") .. "|r")
+      else
+        r.rep:SetText("")
+      end
       -- objectives: average per match, from the scoreboard
       local obj = {}
       for k, v in pairs(e.stats) do obj[#obj + 1] = k .. " " .. avg1(v, e.statN[k]) end
@@ -1417,13 +1435,15 @@ local function renderBG(p)
       -- tooltip: the last few matches
       local tip = { b.name, e.n .. " matches: " .. e.won .. " won, " .. e.lost .. " lost" .. (e.left > 0 and (", " .. e.left .. " left") or "") }
       if e.bestHonor then tip[#tip + 1] = "Most honor in a match: " .. comma(e.bestHonor) end
+      if e.repN then tip[#tip + 1] = e.repName .. ": +" .. comma(e.repGain) .. " over " .. e.repN .. (e.repN == 1 and " match" or " matches") end
       tip[#tip + 1] = " "
       for k = #list, math.max(1, #list - 4), -1 do
         local g = list[k]
         local m = g.me
         tip[#tip + 1] = (BG_RESULT[g.result] or "") .. "  " .. day(g.start) .. " " .. clock(g.start) .. GREY .. "  " ..
           duration(g.finish - g.start) .. (m and ("  ·  " .. (m.kb or 0) .. " KB, " .. (m.hk or 0) .. " HK, " ..
-          (m.deaths or 0) .. " deaths" .. (m.honor and (", " .. comma(m.honor) .. " honor") or "")) or "") .. "|r"
+          (m.deaths or 0) .. " deaths" .. (m.honor and (", " .. comma(m.honor) .. " honor") or "")) or "") ..
+          ((g.rep and g.rep.now and g.rep.start) and (", +" .. comma(g.rep.now - g.rep.start) .. " rep") or "") .. "|r"
       end
       r.tip = tip
     end

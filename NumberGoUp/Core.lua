@@ -558,12 +558,68 @@ local function readWinner()
   if w == 0 or w == 1 then return w end
 end
 
+-- the battleground's reputation, Horde faction first (with known faction IDs)
+local BG_REP = {
+  warsong = { { "Warsong Outriders", 889 }, { "Silverwing Sentinels", 890 } },
+  arathi = { { "The Defilers", 510 }, { "League of Arathor", 509 } },
+  alterac = { { "Frostwolf Clan", 729 }, { "Stormpike Guard", 730 } },
+  darkspear = { { "Darkspear Raiders" }, { "Theramore Expeditionary Force" } },
+}
+local repIDs = {} -- faction name -> ID, found by name when we don't know it
+
+-- your standing with a faction: total reputation and the standing's name
+local function readFaction(name, id)
+  id = id or repIDs[name]
+  if not id then
+    -- look it up by name in the reputation list
+    local n = num(C_Reputation and C_Reputation.GetNumFactions and safe(C_Reputation.GetNumFactions))
+      or num(safe(GetNumFactions)) or 0
+    for i = 1, math.min(n, 400) do
+      local fname, fid
+      local data = C_Reputation and C_Reputation.GetFactionDataByIndex and safe(C_Reputation.GetFactionDataByIndex, i)
+      if type(data) == "table" then
+        fname, fid = data.name, data.factionID
+      else
+        local nm, _, _, _, _, _, _, _, _, _, _, _, _, factionID = safe(GetFactionInfo, i)
+        fname, fid = nm, factionID
+      end
+      if fname == name and fid then id = fid; repIDs[name] = fid; break end
+    end
+  end
+  if not id then return end
+  local data = C_Reputation and C_Reputation.GetFactionDataByID and safe(C_Reputation.GetFactionDataByID, id)
+  if type(data) == "table" then
+    local v = num(data.currentStanding)
+    if v then return v, num(data.reaction) end
+  end
+  local nm, _, standingID, _, _, barValue = safe(GetFactionInfoByID, id)
+  if nm then return num(barValue), num(standingID) end
+end
+
+local function bgKey(name)
+  local low = (name or ""):lower()
+  for key in pairs(BG_REP) do if low:find(key, 1, true) then return key end end
+end
+
+-- note where the battleground's reputation stands now
+local function readRep(b)
+  local pair = BG_REP[bgKey(b.name) or ""]
+  if not pair then return end
+  local horde = (b.faction or FACTION_INDEX[(safe(UnitFactionGroup, "player"))]) ~= 1
+  local f = horde and pair[1] or pair[2]
+  local v, reaction = readFaction(f[1], f[2])
+  if not v then return end
+  b.rep = b.rep or { name = f[1], start = v }
+  b.rep.now, b.rep.reaction = v, reaction or b.rep.reaction
+end
+
 local function myFaction(b)
   if b and b.faction then return b.faction end
   return FACTION_INDEX[(safe(UnitFactionGroup, "player"))]
 end
 
 local function finishBG(s, b, winner)
+  readRep(b)
   if b.result == "win" or b.result == "loss" then return end
   if winner == nil then winner = readWinner() end
   readScore(b)
@@ -583,6 +639,7 @@ local function checkBG(s)
   local inBG = inBattleground()
   local name = inBG and bgName()
   if b and (not inBG or b.name ~= name) then
+    readRep(b)
     finishBG(s, b)
     b.finish = b.ended or now()
     if not b.result then b.result = "left" end
@@ -593,11 +650,13 @@ local function checkBG(s)
     s.bgs[#s.bgs + 1] = { name = name, start = now(), finish = now(), xp = 0, money = 0, deaths = 0,
       hkStart = readHK(), faction = FACTION_INDEX[(safe(UnitFactionGroup, "player"))], with = {} }
     s.bgNow = #s.bgs
+    readRep(s.bgs[s.bgNow])
     requestScores()
   end
   b = currentBG(s)
   if inBG then trackHK() end
   if b then
+    readRep(b)
     b.finish = b.ended or now()
     local hk = readHK()
     if hk and b.hkStart and hk >= b.hkStart then b.hkGained = hk - b.hkStart end
@@ -1136,6 +1195,10 @@ function ns.BGGames()
       last.xp, last.money, last.deaths = last.xp + (b.xp or 0), last.money + (b.money or 0), last.deaths + (b.deaths or 0)
       last.hkGained = (last.hkGained or 0) + (b.hkGained or 0)
       if b.me then last.me, last.teams, last.kbRank, last.hkRank, last.faction = b.me, b.teams, b.kbRank, b.hkRank, b.faction end
+      if b.rep then
+        last.rep = last.rep or { name = b.rep.name, start = b.rep.start }
+        last.rep.now, last.rep.reaction = b.rep.now, b.rep.reaction
+      end
       for n in pairs(b.with or {}) do last.with[ns.NormalizeName(n)] = true end
       last.live = v.live or nil
     else
@@ -1144,6 +1207,7 @@ function ns.BGGames()
       g.with = {}
       for n in pairs(b.with or {}) do g.with[ns.NormalizeName(n)] = true end
       g.xp, g.money, g.deaths = b.xp or 0, b.money or 0, b.deaths or 0
+      if b.rep then g.rep = { name = b.rep.name, start = b.rep.start, now = b.rep.now, reaction = b.rep.reaction } end
       g.finish = v.live and now() or (b.finish or b.start)
       g.live = v.live or nil
       if not g.result then g.result = v.live and "playing" or "left" end
@@ -1368,6 +1432,11 @@ function H.ADDON_LOADED(name)
 end
 
 -- battleground scoreboard and match end
+function H.UPDATE_FACTION()
+  local b = currentBG(session)
+  if b then readRep(b) end
+end
+
 function H.UPDATE_BATTLEFIELD_SCORE()
   local b = currentBG(session)
   if not b then return end
