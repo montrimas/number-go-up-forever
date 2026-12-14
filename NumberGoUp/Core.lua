@@ -528,9 +528,17 @@ local function readScore(b)
   local mine
   for _, r in ipairs(rows) do if isMe(r) then mine = r end end
   if not mine then return end
+  -- a read where the game hid the numbers: keep what we had
+  if not (mine.kb or mine.hk or mine.honor or mine.damage) then return end
   b.faction = mine.faction or b.faction
-  b.me = { kb = mine.kb, hk = mine.hk, deaths = mine.deaths, honor = mine.honor,
-    damage = mine.damage, healing = mine.healing, stats = mine.stats }
+  -- numbers only go up during a match: keep the highest seen
+  local old = b.me or {}
+  local function hi(a, c) if a and c then return math.max(a, c) end return a or c end
+  local stats = old.stats or {}
+  for k, v in pairs(mine.stats or {}) do stats[k] = hi(stats[k], v) end
+  b.me = { kb = hi(old.kb, mine.kb), hk = hi(old.hk, mine.hk), deaths = hi(old.deaths, mine.deaths),
+    honor = hi(old.honor, mine.honor), damage = hi(old.damage, mine.damage), healing = hi(old.healing, mine.healing),
+    stats = stats }
   local teams = { [0] = { n = 0, kb = 0, hk = 0, deaths = 0 }, [1] = { n = 0, kb = 0, hk = 0, deaths = 0 } }
   for _, r in ipairs(rows) do
     local t = teams[r.faction or -1]
@@ -539,7 +547,7 @@ local function readScore(b)
       if not t.top or (r.kb or 0) > (t.top.kb or 0) then t.top = { name = ns.NormalizeName(r.name), kb = r.kb, class = r.class } end
     end
   end
-  b.teams = teams
+  if (teams[0].kb + teams[0].hk + teams[1].kb + teams[1].hk) > 0 or not b.teams then b.teams = teams end
   -- where you placed on your team by killing blows and honorable kills
   local kbRank, hkRank = 1, 1
   for _, r in ipairs(rows) do
@@ -552,7 +560,20 @@ local function readScore(b)
 end
 
 -- who won: 0 Horde, 1 Alliance (nil while it's still going)
-local function readWinner()
+-- who won: 0 Horde, 1 Alliance, nil while it's still going. The game can
+-- answer "Horde" before a match has even started, so a winner only counts
+-- once the match state says it's over (or, without that, after 3 minutes).
+local function matchOver(b)
+  if C_PvP and C_PvP.GetActiveMatchState and Enum and Enum.PvPMatchState then
+    local st = num(safe(C_PvP.GetActiveMatchState))
+    local E = Enum.PvPMatchState
+    return st ~= nil and (st == E.Complete or st == E.PostRound)
+  end
+  return b and b.start and now() - b.start >= 180
+end
+
+local function readWinner(b)
+  if not matchOver(b) then return end
   local w = num(safe(GetBattlefieldWinner))
   if w == nil and C_PvP and C_PvP.GetActiveMatchWinner then w = num(safe(C_PvP.GetActiveMatchWinner)) end
   if w == 0 or w == 1 then return w end
@@ -621,7 +642,7 @@ end
 local function finishBG(s, b, winner)
   readRep(b)
   if b.result == "win" or b.result == "loss" then return end
-  if winner == nil then winner = readWinner() end
+  if winner == nil then winner = readWinner(b) end
   readScore(b)
   if winner ~= nil then
     b.result = (winner == myFaction(b)) and "win" or "loss"
@@ -648,7 +669,7 @@ local function checkBG(s)
   if inBG and name and not b then
     s.bgs = s.bgs or {}
     s.bgs[#s.bgs + 1] = { name = name, start = now(), finish = now(), xp = 0, money = 0, deaths = 0,
-      hkStart = readHK(), faction = FACTION_INDEX[(safe(UnitFactionGroup, "player"))], with = {} }
+      hkStart = readHK(), faction = FACTION_INDEX[(safe(UnitFactionGroup, "player"))], with = {}, checked = 1 }
     s.bgNow = #s.bgs
     readRep(s.bgs[s.bgNow])
     requestScores()
@@ -660,7 +681,7 @@ local function checkBG(s)
     b.finish = b.ended or now()
     local hk = readHK()
     if hk and b.hkStart and hk >= b.hkStart then b.hkGained = hk - b.hkStart end
-    for _, n in ipairs(s.groupNow or {}) do b.with[n] = true end
+    for _, n in ipairs(s.groupNow or {}) do if ns.IsTrackedFriend and ns.IsTrackedFriend(n) then b.with[n] = true end end
   end
 end
 ns.CheckBG = function() if session then checkBG(session) end end
@@ -828,9 +849,31 @@ local function splitBGKills(s)
   s.hkBG = math.max(s.hkBG or 0, honorable, hkInBGs)
 end
 
+-- 1.1.0 took the game's early "Horde" answer as the result: those matches
+-- "ended" a second after starting. Their result and length aren't known.
+local function repairBGs(s)
+  for _, b in ipairs(s.bgs or {}) do
+    if not b.checked then
+      b.checked = 1
+      if b.ended and b.start and b.ended - b.start < 90 then
+        b.result, b.ended, b.noTime = "unknown", nil, true
+      end
+      if b.me and not (b.me.kb or b.me.hk or b.me.honor or b.me.damage) then b.me = nil end
+      local t = b.teams
+      if t and t[0] and t[1] and (t[0].kb + t[0].hk + t[1].kb + t[1].hk) == 0 then b.teams = nil end
+      if b.with then
+        local keep = {}
+        for n in pairs(b.with) do if ns.IsTrackedFriend and ns.IsTrackedFriend(n) then keep[n] = true end end
+        b.with = keep
+      end
+    end
+  end
+end
+
 local function repairSessions(list)
   for i, s in ipairs(list) do
     splitBGKills(s)
+    repairBGs(s)
     local nxt = list[i + 1]
     if (s.endXPMax or 0) == 0 and (s.startXPMax or 0) > 0 then
       local src = (nxt and (nxt.startXPMax or 0) > 0) and nxt or s
@@ -1189,7 +1232,8 @@ function ns.BGGames()
   local games = {}
   for _, v in ipairs(all) do
     local b, last = v.b, games[#games]
-    if last and last.name == b.name and (last.result == "left" or last.result == nil) and b.start - last.finish < 5 * 60 then
+    if last and last.name == b.name and (last.result == "left" or last.result == nil) and not last.noTime
+       and b.start - last.finish < 5 * 60 then
       last.finish = math.max(last.finish, v.live and now() or (b.finish or b.start))
       last.result, last.ended = b.result or (v.live and "playing" or "left"), b.ended
       last.xp, last.money, last.deaths = last.xp + (b.xp or 0), last.money + (b.money or 0), last.deaths + (b.deaths or 0)
@@ -1441,7 +1485,7 @@ function H.UPDATE_BATTLEFIELD_SCORE()
   local b = currentBG(session)
   if not b then return end
   readScore(b)
-  local w = readWinner()
+  local w = readWinner(b)
   if w ~= nil then finishBG(session, b, w) end
   changed()
 end
@@ -1449,14 +1493,15 @@ end
 function H.PVP_MATCH_COMPLETE(winner)
   local b = currentBG(session)
   if not b then return end
-  finishBG(session, b, num(winner))
+  winner = num(winner)
+  finishBG(session, b, (winner == 0 or winner == 1) and winner or nil)
   requestScores()
   changed()
 end
 
 function H.UPDATE_BATTLEFIELD_STATUS()
   local b = currentBG(session)
-  if b and readWinner() ~= nil then finishBG(session, b); requestScores(); changed() end
+  if b and readWinner(b) ~= nil then finishBG(session, b); requestScores(); changed() end
 end
 
 function H.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)

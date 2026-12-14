@@ -280,7 +280,54 @@ def rep_test():
     print("ok - Frostwolf Clan +450 and +270 in two AV matches; Darkspear Raiders found by name")
 
 
+def early_winner_test():
+    """What the real game did: 'Horde won' from the start, and reads with the numbers hidden."""
+    lua, ns = T.client(None, None, "Balys", 1796500000, "OLD_LOADED = false")
+    g = lua.globals()
+    lua.execute(SCOREBOARD)
+    lua.execute(f"""
+      Enum = Enum or {{}}
+      Enum.PvPMatchState = {{ Inactive = 0, Waiting = 1, StartUp = 2, Engaged = 3, PostRound = 4, Complete = 5 }}
+      MATCH = 1
+      C_PvP.GetActiveMatchState = function() return MATCH end
+      C_PvP.GetActiveMatchWinner = function() return 0 end
+      WINNER = 0
+      EnterBG("Alterac Valley")
+      Fire("UPDATE_BATTLEFIELD_SCORE"); Fire("UPDATE_BATTLEFIELD_STATUS")
+      Wait(120); MATCH = 3
+      {wsg_board(kb=4)}
+      Fire("UPDATE_BATTLEFIELD_SCORE"); Wait(900)
+      -- the numbers hidden for a read: nothing should be lost
+      SCORE = {{ {{ name = "Balys", faction = 0 }}, {{ name = "Ally One", faction = 1 }} }}
+      Fire("UPDATE_BATTLEFIELD_SCORE"); Wait(600)
+      WINNER = 1; MATCH = 5
+      {wsg_board(kb=7)}
+      SCORE[1].hk = 30
+      Fire("UPDATE_BATTLEFIELD_SCORE")
+      Wait(40); LeaveBG(); Wait(30)
+    """)
+    games = list(ns.BGGames().values())
+    av = games[-1]
+    assert av.result == "loss", av.result
+    assert 1600 <= av.finish - av.start <= 1660, av.finish - av.start
+    assert av.me.kb == 7 and av.me.hk == 30 and av.me.honor == 310, dict(av.me)
+    assert av.teams[0].kb > 0, dict(av.teams[0])
+    print("ok - early 'Horde won' ignored until the match is over; a hidden read keeps the numbers")
+
+    # the three broken 1.1.0 records in the real save get repaired
+    path = "/mnt/user-data/uploads/WTF/Account/487335017#1/SavedVariables/NumberGoUp.lua"
+    if os.path.exists(path):
+        lua2, ns2 = T.client(None, open(path, encoding="utf-8").read(), "Balys", 1797271000, "OLD_LOADED = false")
+        bad = [x for x in ns2.BGGames().values() if x.name == "Alterac Valley"]
+        print("   real save:", [(x.result, x.noTime, x.me and x.me.kb, x.me and x.me.hk, len(list((x["with"] or {}).keys()))) for x in bad])
+        assert all(x.result in ("unknown", "playing") for x in bad), [x.result for x in bad]
+        assert all(len(list((x["with"] or {}).keys())) == 0 for x in bad)
+        T.all_tabs(lua2, "real")
+        print("ok - real save: the early 'wins' are now 'result not recorded', raid lists dropped")
+
+
 if __name__ == "__main__":
     main()
     split_test()
     rep_test()
+    early_winner_test()

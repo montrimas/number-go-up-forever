@@ -5,6 +5,8 @@
 - New Battlegrounds page: one row each for Warsong Gulch, Arathi Basin, Darkspear Islands and Alterac Valley with your win rate, honor and Marks of Honor, average and best killing blows, honorable kills, deaths and K/D, average time and fastest win, objectives (flags, bases) and your last results. Totals across all of them at the top. Reads the scoreboard at the end of each match. Open it from the sidebar or with /ngu bg.
 - Battleground kills and deaths are kept apart from world PvP. This run, History, Progress, the PvP page, the recap, Share and what friends see count world PvP only; battlegrounds have their own page. Runs from before are split using the fight log. No kill messages inside battlegrounds.
 
+- Each battleground row shows the reputation you gain there (Frostwolf Clan, Warsong Outriders, The Defilers, Darkspear Raiders, or the Alliance ones): total, average a match and your standing.
+
 ## 1.0.2
 
 - "Per hour" numbers only show once a run has 15 minutes of play, so they don't jump around at the start.

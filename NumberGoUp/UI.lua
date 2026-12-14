@@ -1220,6 +1220,7 @@ end
 
 local BG_RESULT = {
   win = "|cff66dd66Won|r", loss = "|cffff5555Lost|r", left = "|cff888888Left|r", playing = "|cff66bbffPlaying|r",
+  unknown = "|cff888888Result not recorded|r",
 }
 -- the four battlegrounds, in bracket order; a match's name is matched by a word in it
 local BGS = {
@@ -1238,24 +1239,26 @@ end
 
 -- everything one row (or the whole page) shows, from a list of matches
 local function bgStats(games)
-  local e = { n = #games, won = 0, lost = 0, left = 0, time = 0, kb = 0, hk = 0, deaths = 0, honor = 0,
-    scored = 0, honored = 0, stats = {}, statN = {}, results = {} }
+  local e = { n = #games, won = 0, lost = 0, left = 0, unknown = 0, time = 0, timed = 0, kb = 0, hk = 0, deaths = 0,
+    honor = 0, scored = 0, honored = 0, stats = {}, statN = {}, results = {} }
   for _, g in ipairs(games) do
-    e.time = e.time + (g.finish - g.start)
+    if not g.noTime then e.time, e.timed = e.time + (g.finish - g.start), e.timed + 1 end
+    if g.result == "unknown" then e.unknown = e.unknown + 1 end
     if g.result == "win" then e.won = e.won + 1 elseif g.result == "loss" then e.lost = e.lost + 1
     elseif g.result == "left" then e.left = e.left + 1 end
     e.results[#e.results + 1] = g.result
     local m = g.me
     if m then
       e.scored = e.scored + 1
-      e.kb, e.hk, e.deaths = e.kb + (m.kb or 0), e.hk + (m.hk or 0), e.deaths + (m.deaths or g.deaths or 0)
+      e.kb, e.hk = e.kb + (m.kb or 0), e.hk + (m.hk or 0)
+      e.deaths, e.deathN = e.deaths + (m.deaths or g.deaths or 0), (e.deathN or 0) + 1
       if m.honor then e.honor, e.honored = e.honor + m.honor, e.honored + 1 end
       if not e.bestKB or (m.kb or 0) > e.bestKB then e.bestKB = m.kb or 0 end
       if not e.bestHK or (m.hk or 0) > e.bestHK then e.bestHK = m.hk or 0 end
       if m.honor and (not e.bestHonor or m.honor > e.bestHonor) then e.bestHonor = m.honor end
       for k, v in pairs(m.stats or {}) do e.stats[k] = (e.stats[k] or 0) + v; e.statN[k] = (e.statN[k] or 0) + 1 end
     else
-      e.deaths = e.deaths + (g.deaths or 0)
+      e.deaths, e.deathN = e.deaths + (g.deaths or 0), (e.deathN or 0) + 1
     end
     if g.result == "win" and (not e.fastest or g.finish - g.start < e.fastest) then e.fastest = g.finish - g.start end
     if g.rep and g.rep.now and g.rep.start then
@@ -1363,13 +1366,14 @@ local function renderBG(p)
       "  ·  hover a battleground for its last matches"))
   local t = p.tiles
   local wr = pct(all.won, all.lost)
-  t[1]:Set("Matches", comma(all.n), all.won .. " won  ·  " .. all.lost .. " lost" .. (all.left > 0 and ("  ·  " .. all.left .. " left") or ""))
+  t[1]:Set("Matches", comma(all.n), all.won .. " won  ·  " .. all.lost .. " lost" .. (all.left > 0 and ("  ·  " .. all.left .. " left") or "") ..
+    (all.unknown > 0 and ("  ·  " .. all.unknown .. " ?") or ""))
   t[2]:Set("Win rate", wr and (wr .. "%") or "-", wr and (all.won .. "-" .. all.lost) or "no finished matches")
   t[3]:Set("Honor", all.honored > 0 and comma(all.honor) or "-", all.honored > 0 and ("avg " .. comma(all.honor / all.honored) .. " a match") or "from the scoreboard")
   t[4]:Set("Marks of Honor", comma(all.marks), MARKS_WIN .. " a win, " .. MARKS_LOSS .. " a loss",
     { "Marks of Honor", MARKS_WIN .. " for a win and " .. MARKS_LOSS .. " for a loss, of that battleground.", "Worked out from your results." })
   t[5]:Set("Killing blows", comma(all.kb), "avg " .. avg1(all.kb, all.scored) .. " a match")
-  t[6]:Set("Time", duration(all.time), all.n > 0 and ("avg " .. duration(all.time / all.n)) or "")
+  t[6]:Set("Time", duration(all.time), all.timed > 0 and ("avg " .. duration(all.time / all.timed)) or "")
 
   -- matches per battleground
   local per = {}
@@ -1403,7 +1407,7 @@ local function renderBG(p)
       end
       -- objectives: average per match, from the scoreboard
       local obj = {}
-      for k, v in pairs(e.stats) do obj[#obj + 1] = k .. " " .. avg1(v, e.statN[k]) end
+      for k, v in pairs(e.stats) do if v > 0 then obj[#obj + 1] = k .. " " .. avg1(v, e.statN[k]) end end
       table.sort(obj)
       r.obj:SetText(#obj > 0 and (GREY .. "avg|r " .. table.concat(obj, GREY .. "  ·  |r")) or "")
       -- last results, oldest to newest
@@ -1414,6 +1418,7 @@ local function renderBG(p)
           if res == "win" then sq:SetColorTexture(0.35, 0.8, 0.35, 1)
           elseif res == "loss" then sq:SetColorTexture(0.85, 0.3, 0.3, 1)
           elseif res == "playing" then sq:SetColorTexture(0.4, 0.7, 1, 1)
+          elseif res == "unknown" then sq:SetColorTexture(0.2, 0.2, 0.22, 1)
           else sq:SetColorTexture(0.4, 0.4, 0.4, 1) end
           sq:Show()
         else
@@ -1424,16 +1429,18 @@ local function renderBG(p)
       local w = pct(e.won, e.lost)
       local wcol = w and (w >= 50 and GREEN or RED) or ""
       c[1]:Set("Win rate", w and (wcol .. w .. "%|r") or "-",
-        e.won .. " won  ·  " .. e.lost .. " lost" .. (e.left > 0 and ("  ·  " .. e.left .. " left") or ""))
+        e.won .. " won  ·  " .. e.lost .. " lost" .. (e.left > 0 and ("  ·  " .. e.left .. " left") or "") ..
+        (e.unknown > 0 and ("  ·  " .. e.unknown .. " not recorded") or ""))
       c[2]:Set("Honor", e.honored > 0 and comma(e.honor) or "-",
         (e.honored > 0 and ("avg " .. comma(e.honor / e.honored) .. "  ·  ") or "") .. e.marks .. " marks")
       c[3]:Set("Killing blows", avg1(e.kb, e.scored), "a match  ·  best " .. (e.bestKB or 0) .. "  ·  " .. e.kb .. " total")
       c[4]:Set("Honorable kills", avg1(e.hk, e.scored), "a match  ·  best " .. (e.bestHK or 0))
-      c[5]:Set("Deaths", avg1(e.deaths, e.scored > 0 and e.scored or e.n),
+      c[5]:Set("Deaths", avg1(e.deaths, e.deathN or 0),
         "a match  ·  K/D " .. (e.deaths > 0 and string.format("%.1f", e.kb / e.deaths) or (e.kb > 0 and "all wins" or "-")))
-      c[6]:Set("Time", duration(e.time / e.n), e.fastest and ("a match  ·  fastest win " .. duration(e.fastest)) or "a match")
+      c[6]:Set("Time", e.timed > 0 and duration(e.time / e.timed) or "-", e.fastest and ("a match  ·  fastest win " .. duration(e.fastest)) or "a match")
       -- tooltip: the last few matches
-      local tip = { b.name, e.n .. " matches: " .. e.won .. " won, " .. e.lost .. " lost" .. (e.left > 0 and (", " .. e.left .. " left") or "") }
+      local tip = { b.name, e.n .. " matches: " .. e.won .. " won, " .. e.lost .. " lost" .. (e.left > 0 and (", " .. e.left .. " left") or "") ..
+        (e.unknown > 0 and (", " .. e.unknown .. " without a result") or "") }
       if e.bestHonor then tip[#tip + 1] = "Most honor in a match: " .. comma(e.bestHonor) end
       if e.repN then tip[#tip + 1] = e.repName .. ": +" .. comma(e.repGain) .. " over " .. e.repN .. (e.repN == 1 and " match" or " matches") end
       tip[#tip + 1] = " "
@@ -1441,7 +1448,7 @@ local function renderBG(p)
         local g = list[k]
         local m = g.me
         tip[#tip + 1] = (BG_RESULT[g.result] or "") .. "  " .. day(g.start) .. " " .. clock(g.start) .. GREY .. "  " ..
-          duration(g.finish - g.start) .. (m and ("  ·  " .. (m.kb or 0) .. " KB, " .. (m.hk or 0) .. " HK, " ..
+          (g.noTime and "" or duration(g.finish - g.start)) .. (m and ("  ·  " .. (m.kb or 0) .. " KB, " .. (m.hk or 0) .. " HK, " ..
           (m.deaths or 0) .. " deaths" .. (m.honor and (", " .. comma(m.honor) .. " honor") or "")) or "") ..
           ((g.rep and g.rep.now and g.rep.start) and (", +" .. comma(g.rep.now - g.rep.start) .. " rep") or "") .. "|r"
       end

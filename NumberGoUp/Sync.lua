@@ -234,6 +234,19 @@ local function request(f)
   enqueue("R", f.name)
 end
 
+-- is this one of the friends you track in the addon?
+function ns.IsTrackedFriend(name)
+  if type(name) ~= "string" then return false end
+  local f = NumberGoUpDB and NumberGoUpDB.friends
+  if not f then return false end
+  local k = name:lower()
+  if f[k] then return true end
+  for key, v in pairs(f) do
+    if type(v) == "table" and type(v.name) == "string" and v.name:lower() == k then return true end
+  end
+  return false
+end
+
 -- the full name for "vincas" if friends/guild list exactly one "Vincas Something"
 local function fullFromLists(short)
   local found
