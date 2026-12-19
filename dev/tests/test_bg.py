@@ -318,10 +318,11 @@ def early_winner_test():
     path = "/mnt/user-data/uploads/WTF/Account/487335017#1/SavedVariables/NumberGoUp.lua"
     if os.path.exists(path):
         lua2, ns2 = T.client(None, open(path, encoding="utf-8").read(), "Balys", 1797271000, "OLD_LOADED = false")
-        bad = [x for x in ns2.BGGames().values() if x.name == "Alterac Valley"]
-        print("   real save:", [(x.result, x.noTime, x.me and x.me.kb, x.me and x.me.hk, len(list((x["with"] or {}).keys()))) for x in bad])
-        assert all(x.result in ("unknown", "playing") for x in bad), [x.result for x in bad]
-        assert all(len(list((x["with"] or {}).keys())) == 0 for x in bad)
+        games = list(ns2.BGGames().values())
+        print("   real save:", [(x.result, round(x.finish - x.start)) for x in games])
+        # no 1-second "win" or "loss" is left, and nobody but tracked friends in "with"
+        assert not [x for x in games if x.result in ("win", "loss") and x.finish - x.start < 90]
+        assert all(len(list((x["with"] or {}).keys())) == 0 for x in games)
         T.all_tabs(lua2, "real")
         print("ok - real save: the early 'wins' are now 'result not recorded', raid lists dropped")
 

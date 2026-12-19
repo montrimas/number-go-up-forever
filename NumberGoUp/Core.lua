@@ -856,6 +856,8 @@ end
 -- "ended" a second after starting. Their result and length aren't known.
 local function repairBGs(s)
   for _, b in ipairs(s.bgs or {}) do
+    -- a match flagged earlier that then got a real end keeps its length
+    if b.noTime and b.ended and b.start and b.ended - b.start >= 90 then b.noTime = nil end
     if not b.checked then
       b.checked = 1
       if b.ended and b.start and b.ended - b.start < 90 then
